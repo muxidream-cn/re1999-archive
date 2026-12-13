@@ -102,6 +102,16 @@ const columnWidths = computed<Array<{ key: string; width: number | "auto" }>>(()
   return list
 })
 
+/** 自适应列(标签列)的最小宽度(px)，窄屏下保证至少能放下一个标签与 "+N" */
+const TAGS_MIN_WIDTH = 160
+
+/**
+ * 表格最小宽度(px)
+ * - 固定列宽之和 + 自适应列最小宽度
+ * - 宽屏时 table 的 w-full 依旧铺满(视觉不变)，窄屏时表格不再压缩列宽，由滚动容器横向滚动
+ */
+const tableMinWidth = computed(() => columnWidths.value.reduce((sum, item) => sum + (item.width === "auto" ? TAGS_MIN_WIDTH : item.width), 0))
+
 // ---------------------------------------------------------------- 标签列自适应
 
 /** 标签列可用内容宽度(px)，0 表示尚未测量 */
@@ -238,22 +248,16 @@ defineExpose({ scrollToTop })
 <template>
   <div class="relative h-full min-h-0">
     <div ref="containerRef" class="h-full overflow-auto">
-      <table class="w-full table-fixed caption-bottom text-sm">
+      <table class="w-full table-fixed caption-bottom text-sm" :style="{ minWidth: `${tableMinWidth}px` }">
         <colgroup>
           <col v-for="item in columnWidths" :key="item.key" :style="item.width === 'auto' ? undefined : { width: `${item.width}px` }" />
         </colgroup>
         <TableHeader class="bg-card sticky top-0 z-10">
           <TableRow class="hover:bg-transparent">
-            <TableHead
-              v-for="(column, index) in dataColumns"
-              :key="column.key"
-              class="h-10 px-2"
-              :class="{ 'pr-9': !showActions && index === dataColumns.length - 1 }"
-              :data-column-key="column.key"
-            >
+            <TableHead v-for="column in dataColumns" :key="column.key" class="h-10 px-2" :data-column-key="column.key">
               {{ column.label }}
             </TableHead>
-            <TableHead v-if="showActions" class="h-10 px-2 pr-9">操作</TableHead>
+            <TableHead v-if="showActions" class="h-10 px-2">操作</TableHead>
           </TableRow>
         </TableHeader>
 
@@ -347,13 +351,6 @@ defineExpose({ scrollToTop })
           </template>
         </TableBody>
       </table>
-    </div>
-
-    <!-- 列表设置入口：固定在表头右上角，横向滚动与隐藏操作列后依然可见 -->
-    <div class="pointer-events-none absolute top-0 right-2 z-20 flex h-10 items-center pr-1">
-      <div class="bg-card pointer-events-auto rounded-md">
-        <slot name="settings" />
-      </div>
     </div>
 
     <!-- 标签宽度测量参照(不可见但不脱离布局，保证测量准确) -->

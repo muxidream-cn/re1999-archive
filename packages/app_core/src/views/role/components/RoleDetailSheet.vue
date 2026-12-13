@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookOpen, Loader2, Pencil, Trash2, TriangleAlert, X } from "@lucide/vue"
+import { BookOpen, Loader2, Pencil, Trash2, TriangleAlert } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { RoleManageItem, RoleUpdateRequest } from "@app/core/apis/role/type"
@@ -270,109 +270,100 @@ watch(
           </SheetDescription>
         </div>
 
-        <!-- 右上角操作：灰机 WIKI 词条 + 移动端关闭 -->
+        <!-- 右上角操作：灰机 WIKI 词条 -->
         <div class="flex shrink-0 items-center gap-1">
           <Button variant="outline" size="sm" :disabled="!role" title="在浏览器中打开灰机 wiki 词条" @click="openWiki">
             <BookOpen />
             灰机wiki
           </Button>
-          <Button v-if="isMobile" variant="ghost" size="icon-sm" title="关闭" @click="requestClose">
-            <X />
-          </Button>
         </div>
       </SheetHeader>
 
-      <div class="flex min-h-0 flex-1 flex-col">
-        <div class="flex-1 overflow-y-auto p-4">
-          <!-- 编辑态 -->
-          <RoleFormFields
-            v-if="isEdit"
-            id-prefix="detail-role"
-            :form="draft"
-            :errors="errors"
-            :is-edit="true"
-            :status-meta="statusMeta"
-            :camp-options="campOptions"
-            :race-options="raceOptions"
-          />
+      <div class="min-h-0 flex-1 overflow-y-auto p-4">
+        <!-- 编辑态 -->
+        <RoleFormFields
+          v-if="isEdit"
+          id-prefix="detail-role"
+          :form="draft"
+          :errors="errors"
+          :is-edit="true"
+          :status-meta="statusMeta"
+          :camp-options="campOptions"
+          :race-options="raceOptions"
+        />
 
-          <!-- 只读详情 -->
-          <template v-else-if="role">
-            <dl class="space-y-3 text-sm">
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">名称</dt>
-                <dd class="min-w-0 flex-1 font-medium break-words">{{ role.name }}</dd>
-              </div>
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">阵营</dt>
-                <dd class="min-w-0 flex-1 break-words">{{ role.camp }}</dd>
-              </div>
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">种族</dt>
-                <dd class="min-w-0 flex-1 break-words">{{ role.race }}</dd>
-              </div>
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">状态</dt>
-                <dd class="min-w-0 flex-1">
-                  <Badge v-if="statusMeta" variant="outline" :class="statusMeta.badgeClass">{{ statusMeta.label }}</Badge>
-                  <span v-if="statusMeta" class="text-muted-foreground ml-2 text-xs">{{ statusMeta.description }}</span>
-                </dd>
-              </div>
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">标签</dt>
-                <dd class="min-w-0 flex-1">
-                  <div v-if="roleTags.length" class="flex flex-wrap gap-1">
-                    <Badge v-for="tag in roleTags" :key="tag" variant="secondary" class="font-normal">{{ tag }}</Badge>
-                  </div>
-                  <span v-else class="text-muted-foreground">-</span>
-                </dd>
-              </div>
-            </dl>
-
-            <Separator class="my-4" />
-
-            <!-- 时间信息放在标签下方 -->
-            <dl class="space-y-3 text-sm">
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">创建时间</dt>
-                <dd class="min-w-0 flex-1"><RoleTime :value="role.created_time" :format="timeFormat" /></dd>
-              </div>
-              <div class="flex gap-3">
-                <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">更新时间</dt>
-                <dd class="min-w-0 flex-1"><RoleTime :value="role.updated_time" :format="timeFormat" /></dd>
-              </div>
-            </dl>
-          </template>
-        </div>
-
-        <SheetFooter class="flex-row items-center justify-between gap-2 border-t p-3">
-          <template v-if="isEdit">
-            <Button variant="outline" :disabled="isSubmitting" @click="cancelEdit">取消</Button>
-            <Button :disabled="isSubmitting" @click="handleSave">
-              <Loader2 v-if="isSubmitting" class="animate-spin" />
-              {{ isSubmitting ? "保存中..." : "保存" }}
-            </Button>
-          </template>
-          <template v-else>
-            <Button variant="outline" @click="requestClose">关闭</Button>
-            <div class="flex items-center gap-2">
-              <Button variant="outline" :disabled="!statusMeta?.canEdit" :title="statusMeta?.description" @click="startEditFromDetail">
-                <Pencil />
-                编辑
-              </Button>
-              <Button
-                variant="destructive"
-                :disabled="!statusMeta?.canDelete || isSubmitting"
-                :title="statusMeta?.description"
-                @click="requestDelete"
-              >
-                <Trash2 />
-                删除
-              </Button>
+        <!-- 只读详情 -->
+        <template v-else-if="role">
+          <dl class="space-y-3 text-sm">
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">名称</dt>
+              <dd class="min-w-0 flex-1 font-medium break-words">{{ role.name }}</dd>
             </div>
-          </template>
-        </SheetFooter>
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">阵营</dt>
+              <dd class="min-w-0 flex-1 break-words">{{ role.camp }}</dd>
+            </div>
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">种族</dt>
+              <dd class="min-w-0 flex-1 break-words">{{ role.race }}</dd>
+            </div>
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">状态</dt>
+              <dd class="min-w-0 flex-1">
+                <Badge v-if="statusMeta" variant="outline" :class="statusMeta.badgeClass">{{ statusMeta.label }}</Badge>
+                <span v-if="statusMeta" class="text-muted-foreground ml-2 text-xs">{{ statusMeta.description }}</span>
+              </dd>
+            </div>
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">标签</dt>
+              <dd class="min-w-0 flex-1">
+                <div v-if="roleTags.length" class="flex flex-wrap gap-1">
+                  <Badge v-for="tag in roleTags" :key="tag" variant="secondary" class="font-normal">{{ tag }}</Badge>
+                </div>
+                <span v-else class="text-muted-foreground">-</span>
+              </dd>
+            </div>
+          </dl>
+
+          <Separator class="my-4" />
+
+          <!-- 时间信息放在标签下方 -->
+          <dl class="space-y-3 text-sm">
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">创建时间</dt>
+              <dd class="min-w-0 flex-1"><RoleTime :value="role.created_time" :format="timeFormat" /></dd>
+            </div>
+            <div class="flex gap-3">
+              <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">更新时间</dt>
+              <dd class="min-w-0 flex-1"><RoleTime :value="role.updated_time" :format="timeFormat" /></dd>
+            </div>
+          </dl>
+        </template>
       </div>
+
+      <!-- 移动端操作按钮置顶(高于角色名)，桌面端保持在底部 -->
+      <SheetFooter class="flex-row items-center justify-between gap-2 p-3" :class="isMobile ? 'order-first mt-0 border-b' : 'border-t'">
+        <template v-if="isEdit">
+          <Button variant="outline" :disabled="isSubmitting" @click="cancelEdit">取消</Button>
+          <Button :disabled="isSubmitting" @click="handleSave">
+            <Loader2 v-if="isSubmitting" class="animate-spin" />
+            {{ isSubmitting ? "保存中..." : "保存" }}
+          </Button>
+        </template>
+        <template v-else>
+          <Button variant="outline" @click="requestClose">关闭</Button>
+          <div class="flex items-center gap-2">
+            <Button variant="outline" :disabled="!statusMeta?.canEdit" :title="statusMeta?.description" @click="startEditFromDetail">
+              <Pencil />
+              编辑
+            </Button>
+            <Button variant="destructive" :disabled="!statusMeta?.canDelete || isSubmitting" :title="statusMeta?.description" @click="requestDelete">
+              <Trash2 />
+              删除
+            </Button>
+          </div>
+        </template>
+      </SheetFooter>
     </SheetContent>
 
     <!-- 未保存变更的二次确认 -->

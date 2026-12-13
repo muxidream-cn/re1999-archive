@@ -94,14 +94,18 @@ const removeStatus = (index: number) => {
 
     <!-- 当前已选(清空按钮固定在该行末尾) -->
     <div class="flex min-h-6 flex-row flex-wrap items-center gap-0">
-      <Label class="text-muted-foreground text-sm">当前已选：</Label>
+      <Label class="text-muted-foreground text-sm">
+        <span class="md:hidden">已选：</span>
+        <span class="hidden md:inline">当前已选：</span>
+      </Label>
       <Tag v-if="keyword.trim()" v-motion-slide-left class="bg-tag-type text-tag-foreground" :label="keyword" @delete="keyword = ''" />
       <FilterTags default-label="不限阵营" :tag-class="'bg-tag-version text-tag-foreground'" :list="camp" :remove="removeCamp" />
       <FilterTags default-label="不限种族" :tag-class="'bg-tag-role text-tag-foreground'" :list="race" :remove="removeRace" />
       <FilterTags default-label="不限状态" :tag-class="'bg-tag-order text-tag-foreground'" :list="status" :remove="removeStatus" />
       <Button variant="outline" size="sm" class="ml-auto shrink-0" :disabled="!hasActiveFilter" @click="emit('reset')">
         <RotateCcw />
-        清空筛选
+        <span class="md:hidden">清空</span>
+        <span class="hidden md:inline">清空筛选</span>
       </Button>
     </div>
   </Card>

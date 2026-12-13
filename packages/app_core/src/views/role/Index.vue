@@ -3,12 +3,10 @@ import { ChevronDown, ChevronUp, Plus, RefreshCw } from "@lucide/vue"
 import { storeToRefs } from "pinia"
 
 import { RoleCreateRequest, RoleManageItem, RoleUpdateRequest } from "@app/core/apis/role/type"
-import useDevice from "@app/core/hooks/useDevice"
 import useRoleManage from "@app/core/hooks/useRoleManage"
 import { useRoleManageStore } from "@app/core/stores/useRoleManageStore"
 import useRolePrefs from "@app/core/views/role/useRolePrefs"
 
-import RoleCardList from "./components/RoleCardList.vue"
 import RoleColumnSettings from "./components/RoleColumnSettings.vue"
 import RoleDeleteDialog from "./components/RoleDeleteDialog.vue"
 import RoleDetailSheet from "./components/RoleDetailSheet.vue"
@@ -16,8 +14,6 @@ import RoleFilterBar from "./components/RoleFilterBar.vue"
 import RoleFooterBar from "./components/RoleFooterBar.vue"
 import RoleFormSheet from "./components/RoleFormSheet.vue"
 import RoleTable from "./components/RoleTable.vue"
-
-const { isMobile } = useDevice()
 
 const { columnOptions, visibleColumnKeys, setColumnVisible, timeFormat, pageSize, resetPrefs } = useRolePrefs()
 
@@ -62,13 +58,11 @@ const toggleFilter = () => {
   filterCollapsed.value = !filterCollapsed.value
 }
 
-/** 表格与卡片的滚动控制(切换页码/每页条数后回到顶部) */
+/** 表格滚动控制(切换页码/每页条数后回到顶部) */
 const tableRef = ref<InstanceType<typeof RoleTable> | null>(null)
-const cardRef = ref<InstanceType<typeof RoleCardList> | null>(null)
 
 watch([page, pageSize], () => {
   tableRef.value?.scrollToTop()
-  cardRef.value?.scrollToTop()
 })
 
 onMounted(fetchRoleList)
@@ -158,28 +152,14 @@ const handleDelete = async (role: RoleManageItem) => {
 
 <template>
   <div class="flex h-full min-h-0 w-full flex-col gap-2 pb-2">
-    <!-- 页头工具条 -->
-    <div class="flex shrink-0 flex-wrap items-end justify-between gap-2 border-b pb-2">
+    <!-- 页头工具条：左侧筛选与新建，右侧列表设置与刷新 -->
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b pb-2">
       <!-- <div class="flex flex-col gap-1">
         <h1 class="font-heading scroll-m-20 text-center text-2xl font-semibold tracking-tight text-balance md:text-left md:text-3xl">角色管理</h1>
         <p class="text-muted-foreground text-center text-xs md:text-left">维护角色名称、阵营、种族与标签，删除操作通过状态标记完成</p>
       </div> -->
 
       <div class="flex items-center gap-2">
-        <!-- 移动端无表格表头，设置入口放在工具条 -->
-        <RoleColumnSettings
-          v-if="isMobile"
-          v-model:time-format="timeFormat"
-          v-model:page-size="pageSize"
-          size="lg"
-          :column-options="columnOptions"
-          @toggle-column="setColumnVisible"
-          @reset="resetPrefs"
-        />
-        <Button class="absolute right-0" variant="outline" size="lg" :disabled="isLoading" title="刷新角色列表" @click="fetchRoleList">
-          <RefreshCw />
-          <span class="hidden md:inline">刷新</span>
-        </Button>
         <Button
           variant="outline"
           size="lg"
@@ -189,6 +169,7 @@ const handleDelete = async (role: RoleManageItem) => {
         >
           <ChevronDown v-if="filterCollapsed" />
           <ChevronUp v-else />
+          <span class="md:hidden">筛选</span>
           <span class="hidden md:inline">{{ filterCollapsed ? "展开筛选" : "收起筛选" }}</span>
           <span
             v-if="activeFilterCount"
@@ -200,7 +181,23 @@ const handleDelete = async (role: RoleManageItem) => {
         </Button>
         <Button size="lg" title="新建角色" @click="openCreate">
           <Plus />
-          新建角色
+          <span class="md:hidden">新建</span>
+          <span class="hidden md:inline">新建角色</span>
+        </Button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <RoleColumnSettings
+          v-model:time-format="timeFormat"
+          v-model:page-size="pageSize"
+          size="lg"
+          :column-options="columnOptions"
+          @toggle-column="setColumnVisible"
+          @reset="resetPrefs"
+        />
+        <Button variant="outline" size="lg" :disabled="isLoading" title="刷新角色列表" @click="fetchRoleList">
+          <RefreshCw />
+          <span class="hidden md:inline">刷新</span>
         </Button>
       </div>
     </div>
@@ -224,7 +221,6 @@ const handleDelete = async (role: RoleManageItem) => {
     <div class="bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border shadow-sm">
       <div class="min-h-0 flex-1 overflow-hidden">
         <RoleTable
-          v-if="!isMobile"
           ref="tableRef"
           :list="pagedList"
           :is-loading="isLoading"
@@ -232,29 +228,6 @@ const handleDelete = async (role: RoleManageItem) => {
           :visible-column-keys="visibleColumnKeys"
           :time-format="timeFormat"
           class="text-left"
-          @open="openDetail"
-          @edit="openEdit"
-          @delete="openDelete"
-          @reset="resetFilters"
-        >
-          <template #settings>
-            <RoleColumnSettings
-              v-model:time-format="timeFormat"
-              v-model:page-size="pageSize"
-              :column-options="columnOptions"
-              @toggle-column="setColumnVisible"
-              @reset="resetPrefs"
-            />
-          </template>
-        </RoleTable>
-        <RoleCardList
-          v-else
-          ref="cardRef"
-          :list="pagedList"
-          :is-loading="isLoading"
-          :has-active-filter="hasActiveFilter"
-          :visible-column-keys="visibleColumnKeys"
-          :time-format="timeFormat"
           @open="openDetail"
           @edit="openEdit"
           @delete="openDelete"

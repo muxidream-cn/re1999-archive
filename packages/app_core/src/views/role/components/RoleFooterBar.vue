@@ -37,7 +37,7 @@ const showPager = computed(() => paginated.value && props.pageCount > 1)
 </script>
 
 <template>
-  <div class="bg-card flex flex-col gap-2 border-t px-3 py-2 md:flex-row md:items-center md:justify-between">
+  <div class="bg-card flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
     <!-- 总数 -->
     <p class="text-muted-foreground text-xs">
       共 <span class="text-foreground font-medium">{{ filteredCount }}</span> 个角色
@@ -53,26 +53,21 @@ const showPager = computed(() => paginated.value && props.pageCount > 1)
       show-edges
       class="mx-0 w-auto"
     >
-      <PaginationContent v-slot="{ items }">
+      <!-- 窄屏可用空间不足时换行，避免页码被裁切 -->
+      <PaginationContent v-slot="{ items }" class="flex-wrap justify-center">
         <PaginationPrevious size="icon-sm" />
 
-        <!-- 窄屏只展示当前页/总页数，避免页码挤压 -->
-        <span class="text-muted-foreground min-w-14 text-center text-xs sm:hidden">
-          <span class="text-foreground font-medium">{{ page }}</span>
-          / {{ pageCount }}
-        </span>
-
         <template v-for="(item, index) in items" :key="`pager-${index}`">
-          <PaginationEllipsis v-if="item.type === 'ellipsis'" class="hidden size-6 sm:flex" />
-          <PaginationItem v-else :value="item.value" :is-active="item.value === page" size="icon-sm" class="hidden sm:inline-flex" />
+          <PaginationEllipsis v-if="item.type === 'ellipsis'" class="size-6" />
+          <PaginationItem v-else :value="item.value" :is-active="item.value === page" size="icon-sm" />
         </template>
 
         <PaginationNext size="icon-sm" />
       </PaginationContent>
     </Pagination>
 
-    <!-- 分页控件 -->
-    <div class="flex flex-wrap items-center gap-2">
+    <!-- 每页条数(移动端隐藏，可在列表设置中调整) -->
+    <div class="hidden flex-wrap items-center gap-2 md:flex">
       <Select v-model="pageSize">
         <SelectTrigger class="h-7 w-28 text-xs">
           <SelectValue />

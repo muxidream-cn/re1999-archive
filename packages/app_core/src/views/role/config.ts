@@ -266,9 +266,6 @@ export const DEFAULT_ROLE_COLUMN_VISIBILITY: RoleColumnVisibility = ROLE_COLUMNS
   {} as RoleColumnVisibility
 )
 
-/** 移动端卡片中最多展示的标签数，超出显示 +N(表格列改为按实际宽度自适应，不再使用该常量) */
-export const ROLE_TAG_DISPLAY_LIMIT = 2
-
 /** 表格内标签徽标之间的水平间距(px)，对应 `gap-1` */
 export const ROLE_TAG_GAP = 4
 
