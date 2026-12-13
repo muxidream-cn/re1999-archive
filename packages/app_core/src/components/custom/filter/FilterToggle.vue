@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps({
+defineProps({
   /** 分类标签名 */
   label: {
     type: String,

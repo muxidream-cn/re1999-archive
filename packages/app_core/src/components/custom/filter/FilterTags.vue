@@ -7,7 +7,8 @@
 
 <script setup lang="ts">
 import Tag from "@app/core/components/custom/Tag.vue"
-const props = defineProps({
+
+defineProps({
   /** list为空时显示的默认标签名 */
   defaultLabel: {
     type: String,

@@ -13,6 +13,7 @@
     "check:prettier": "prettier --check src vite.shared.ts --ignore-path ../../.prettierignore"
   },
   "dependencies": {
+    "@github/relative-time-element": "^5.5.0",
     "@hugeicons/core-free-icons": "^4.2.3",
     "@hugeicons/vue": "^1.0.7",
     "@lhlyu/vue-virtual-waterfall": "^1.0.9",

@@ -39,3 +39,4 @@ packages/app_core/src/components/template/*
 !.env.template
 !.env.*.template
 **/memo.md
+.workbuddy

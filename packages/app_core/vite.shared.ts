@@ -24,7 +24,14 @@ export const sharedConfig = defineConfig({
     },
   },
   plugins: [
-    vue(),
+    vue({
+      template: {
+        compilerOptions: {
+          // relative-time 由 @github/relative-time-element 自行注册为原生自定义元素，需放行避免被判为未注册组件
+          isCustomElement: (tag) => tag === "relative-time",
+        },
+      },
+    }),
     VueDevTools(),
     AutoImport({
       // 自动导入 Vue 相关函数，如：ref, reactive, toRef 等

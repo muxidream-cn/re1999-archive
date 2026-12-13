@@ -3,6 +3,7 @@ import { type RouteRecordRaw } from "vue-router"
 import { RouteOptions } from "@app/core/types/route"
 import { flattenRoutesWithoutRedirect } from "@app/core/utils/route"
 import Main from "@app/core/views/downloader/Index.vue"
+import RoleManage from "@app/core/views/role/Index.vue"
 import Settings from "@app/core/views/settings/Index.vue"
 
 /** 应用路由表：三端共用，跨端差异只体现在 history 模式上 */
@@ -33,6 +34,15 @@ export const routes: RouteRecordRaw[] = [
           wsPath: RouteOptions.Main.wsPath,
           // hide: true,
           keepAlive: true,
+        },
+      },
+      {
+        name: "role-manage", //角色管理
+        path: "role",
+        component: RoleManage,
+        meta: {
+          title: "角色管理",
+          label: "角色管理",
         },
       },
     ],

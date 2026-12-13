@@ -70,8 +70,7 @@ const data = {
         },
         {
           title: "角色管理",
-          disabled: true,
-          url: "#",
+          url: "/wallpaper/role",
         },
         {
           title: "版本管理",
