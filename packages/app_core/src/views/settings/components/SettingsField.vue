@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { FolderOpen, Loader, RotateCcw } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
+import { getLive2DAdapter } from "@app/core/adapters/live2d"
 import { getUpdater } from "@app/core/adapters/updater"
 import useDevice from "@app/core/hooks/useDevice"
 import useSettings from "@app/core/hooks/useSettings"
+import { resetLive2DResourcePath } from "@app/core/utils/live2dSettings"
 import { settingMeta, type SettingApplyMode, type SettingKey } from "@app/core/views/settings/schema"
 import { applyFieldChange, type SettingsFieldConfig } from "@app/core/views/settings/types"
 import { Button } from "@shadcn/ui/button"
@@ -49,6 +52,55 @@ const applyHint = computed(() => {
 
 /** 重启能力只在桌面端可用（安卓由系统安装器接管，web 端没有该能力） */
 const canRestart = computed(() => applyMode.value === "restart" && isTauri.value && isDesktop.value)
+
+/** 当前平台是否支持选择本地 Live2D 资源文件夹 */
+const live2dSupported = computed(() => getLive2DAdapter().supported)
+
+/** 正在打开文件夹选择器 */
+const pickingDirectory = ref(false)
+
+/** path 字段在不支持选择文件夹的平台上的提示 */
+const fieldHint = computed(() => {
+  if (props.field.type !== "path" || live2dSupported.value) return ""
+  return "当前平台暂不支持选择本地文件夹"
+})
+
+/** 选择本地 Live2D 资源文件夹并写回设置 */
+const pickLive2DDirectory = async () => {
+  const adapter = getLive2DAdapter()
+  if (!adapter.supported) {
+    toast.error("当前平台暂不支持选择本地文件夹")
+    return
+  }
+  pickingDirectory.value = true
+  try {
+    const directory = await adapter.pickDirectory()
+    if (!directory) return
+    value.value = directory
+    toast.success("已选择 Live2D 资源文件夹")
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "选择 Live2D 资源文件夹失败")
+  } finally {
+    pickingDirectory.value = false
+  }
+}
+
+/** 正在重置为默认路径 */
+const resettingPath = ref(false)
+
+/** 将本地 Live2D 资源路径重置为程序默认存储目录并写回设置 */
+const resetLive2DPath = async () => {
+  resettingPath.value = true
+  try {
+    const path = await resetLive2DResourcePath()
+    applyFieldChange(props.field, path)
+    toast.success("已重置为默认存储路径")
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "重置默认路径失败")
+  } finally {
+    resettingPath.value = false
+  }
+}
 
 const restarting = ref(false)
 
@@ -113,11 +165,18 @@ const onSliderChange = (v: number[] | undefined) => {
 </script>
 
 <template>
-  <div class="flex items-center justify-between gap-6 py-4 first:pt-0 last:pb-0">
+  <div class="flex items-center justify-between gap-6" :class="field.type === 'path' ? 'py-4' : 'py-4 first:pt-0 last:pb-0'">
     <!-- 左侧：标题与状态提示；description 仅作为悬浮说明，不占用版面 -->
     <div class="flex min-w-10 flex-col gap-1">
       <Label class="text-sm" :title="field.description">{{ field.label }}</Label>
-      <p v-if="applyHint || actionHint" class="text-muted-foreground text-xs">{{ applyHint }}{{ actionHint }}</p>
+      <p
+        v-if="field.type === 'path'"
+        class="text-muted-foreground max-w-[60vw] font-mono text-xs break-all"
+        :title="typeof value === 'string' ? value : undefined"
+      >
+        <span>当前路径：</span>{{ typeof value === "string" && value ? value : "未设置" }}
+      </p>
+      <p v-if="applyHint || actionHint || fieldHint" class="text-muted-foreground/70 text-xs">{{ applyHint }}{{ actionHint }}{{ fieldHint }}</p>
     </div>
 
     <!-- 右侧：控件 -->
@@ -147,6 +206,33 @@ const onSliderChange = (v: number[] | undefined) => {
         :placeholder="field.placeholder"
         :disabled="field.disabled"
       />
+
+      <div v-else-if="field.type === 'path'" class="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          class="shrink-0"
+          :disabled="field.disabled || pickingDirectory || !live2dSupported"
+          :title="!live2dSupported ? '当前平台暂不支持选择本地文件夹' : '选择文件夹'"
+          @click="pickLive2DDirectory"
+        >
+          <Loader v-if="pickingDirectory" class="size-3.5 animate-spin" />
+          <FolderOpen v-else class="size-3.5" />
+          {{ pickingDirectory ? "选择中..." : "选择文件夹" }}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          class="shrink-0"
+          :disabled="field.disabled || resettingPath || !live2dSupported"
+          :title="!live2dSupported ? '当前平台暂不支持默认 Live2D 存储路径' : '恢复为程序默认存储路径'"
+          @click="resetLive2DPath"
+        >
+          <Loader v-if="resettingPath" class="size-3.5 animate-spin" />
+          <RotateCcw v-else class="size-3.5" />
+          {{ resettingPath ? "重置中..." : "重置" }}
+        </Button>
+      </div>
 
       <div v-else-if="field.type === 'color'" class="flex items-center gap-2">
         <Input

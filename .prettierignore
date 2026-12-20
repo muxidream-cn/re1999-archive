@@ -4,6 +4,7 @@
 
 # 项目公用的文件
 /public/*
+packages/app_core/public/live2d/Core/live2dcubismcore.js
 # 图标
 **/*.svg
 # 脚本

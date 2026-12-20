@@ -22,6 +22,7 @@ export type SettingsFieldControl =
       onChange?: (value: string) => void
     }
   | { type: "input"; placeholder?: string; disabled?: boolean; onChange?: (value: string) => void }
+  | { type: "path"; placeholder?: string; disabled?: boolean; onChange?: (value: string) => void }
   | { type: "color"; disabled?: boolean; onChange?: (value: string) => void }
   | {
       type: "slider"
@@ -108,6 +109,7 @@ export interface AboutAppInfo {
  * @param value 变更后的值
  */
 export const applyFieldChange = (field: SettingsFieldConfig, value: unknown) => {
-  if (field.type === "select" || field.type === "input" || field.type === "color") field.onChange?.(value as string)
-  else if (field.type === "slider") field.onChange?.(value as number)
+  if (field.type === "select" || field.type === "input" || field.type === "path" || field.type === "color") {
+    field.onChange?.(value as string)
+  } else if (field.type === "slider") field.onChange?.(value as number)
 }

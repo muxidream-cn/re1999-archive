@@ -175,6 +175,15 @@ export const SETTINGS = {
     storage: "local",
     apply: "live",
   },
+  "live2d.resourcePath": {
+    label: "Live2D 资源文件夹",
+    description: "存放 Live2D 模型资源的根目录，目录内按角色分包，命名与格式同示例项目；模型文件不随应用分发，请自行下载后指定",
+    valueType: "string",
+    default: "",
+    storage: "local",
+    apply: "live",
+    normalize: (value: string) => String(value ?? "").trim(),
+  },
 } as const satisfies Record<string, SettingItem>
 
 /** 所有设置项的唯一 key */

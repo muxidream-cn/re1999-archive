@@ -1,7 +1,8 @@
 <template>
   <AppContextMenu>
     <div>
-      <Toaster />
+      <Toaster position="bottom-right" />
+      <Live2DDownloadOverlay />
       <div id="app-container">
         <AppSidebar />
       </div>
@@ -16,10 +17,14 @@ import AppContextMenu from "@app/core/components/custom/context-menu/AppContextM
 import { initUpdateDialog } from "@app/core/components/custom/updater"
 import AppSidebar from "@app/core/components/sidebar/Index.vue"
 import useSettings from "@app/core/hooks/useSettings"
+import { ensureDefaultLive2DResourcePath } from "@app/core/utils/live2dSettings"
+import Live2DDownloadOverlay from "@app/core/views/live2d/components/Live2DDownloadOverlay.vue"
 import { Toaster } from "@shadcn/ui/sonner"
 
 // 启动时把持久化的组件透明度 / 容器颜色同步写回 CSS 变量，避免首屏闪烁
 useSettings().applyStartupSettings()
+// Live2D 未配置资源目录时，默认使用程序设置目录下的 live2d 子文件夹
+ensureDefaultLive2DResourcePath()
 // 载入更新弹窗组件并及进行一次更新
 initUpdateDialog(getCurrentInstance()?.appContext)
 </script>

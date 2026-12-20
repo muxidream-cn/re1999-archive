@@ -1,6 +1,9 @@
 #[cfg(target_os = "android")]
 mod android_apk;
 mod downloads;
+mod live2d;
+mod live2d_download;
+mod live2d_remote;
 
 // Manager 提供 get_webview_window，只在桌面端与 debug 构建的分支里用到；
 // 移动端 release 构建会把这些分支整块剔除，因此按同样条件导入避免 unused 告警
@@ -64,14 +67,44 @@ pub fn run() {
         // 必须注册在 fs 之后，否则持久化 scope 不生效且 dev 模式会告警
         .plugin(tauri_plugin_persisted_scope::init());
 
+    let builder = builder.manage(live2d_download::Live2DDownloadManager::new());
+
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         downloads::save_remote_files,
-        android_apk::download_android_apk
+        android_apk::download_android_apk,
+        live2d::list_live2d_models,
+        live2d::read_live2d_file,
+        live2d::get_live2d_default_resource_path,
+        live2d_remote::resolve_github_repository,
+        live2d_remote::list_github_branches,
+        live2d_remote::list_github_directories,
+        live2d_remote::list_remote_live2d_models,
+        live2d_remote::inspect_remote_live2d_models,
+        live2d_download::start_live2d_download_job,
+        live2d_download::list_live2d_download_jobs,
+        live2d_download::get_live2d_download_job,
+        live2d_download::resume_live2d_download_job,
+        live2d_download::cancel_live2d_download_job
     ]);
 
     #[cfg(not(target_os = "android"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![downloads::save_remote_files]);
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        downloads::save_remote_files,
+        live2d::list_live2d_models,
+        live2d::read_live2d_file,
+        live2d::get_live2d_default_resource_path,
+        live2d_remote::resolve_github_repository,
+        live2d_remote::list_github_branches,
+        live2d_remote::list_github_directories,
+        live2d_remote::list_remote_live2d_models,
+        live2d_remote::inspect_remote_live2d_models,
+        live2d_download::start_live2d_download_job,
+        live2d_download::list_live2d_download_jobs,
+        live2d_download::get_live2d_download_job,
+        live2d_download::resume_live2d_download_job,
+        live2d_download::cancel_live2d_download_job
+    ]);
 
     builder
         .setup(|_app| {

@@ -26,8 +26,10 @@ defineProps<{
           <SettingsField v-for="field in section.fields" :key="field.key" :field="field" />
         </div>
 
-        <!-- 自定义区块：公告 / 检查更新 / 关于 等 -->
-        <component :is="section.component" v-else-if="section.component" v-bind="section.componentProps" />
+        <!-- 自定义区块：公告 / 检查更新 / 关于 / Live2D 下载源管理等 -->
+        <div v-if="section.component" :class="{ 'border-t': section.fields?.length }">
+          <component :is="section.component" v-bind="section.componentProps" />
+        </div>
       </CardContent>
     </Card>
   </div>

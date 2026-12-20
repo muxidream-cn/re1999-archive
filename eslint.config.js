@@ -261,6 +261,7 @@ export default [
       "**/eslint.config.*",
       "**/components/ui/**", //忽略 shadcn-vue 的 ui 组件
       "**/examples", //忽略tauri的示例项目
+      "packages/app_core/public/live2d/Core/live2dcubismcore.js",
     ],
   },
   /** js推荐配置 */

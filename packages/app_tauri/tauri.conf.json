@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src * data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' http://ipc.localhost https://*.muxidream.cn https: ws://127.0.0.1:* ws://localhost:*; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
+      "csp": "default-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src * data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' blob: http://ipc.localhost https://*.muxidream.cn https: ws://127.0.0.1:* ws://localhost:*; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
     }
   },
   "bundle": {

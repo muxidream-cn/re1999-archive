@@ -73,6 +73,10 @@ const data = {
           url: "/wallpaper/role",
         },
         {
+          title: "Live2D 测试",
+          url: "/wallpaper/live2d",
+        },
+        {
           title: "版本管理",
           disabled: true,
           url: "#",

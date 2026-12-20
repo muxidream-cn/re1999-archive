@@ -1,4 +1,6 @@
 // 此文件为其他仓库的公共vite配置，与core仓库无关
+import { createReadStream, existsSync, statSync } from "node:fs"
+import { cp, mkdir, readdir } from "node:fs/promises"
 import path from "node:path"
 import { URL, fileURLToPath } from "node:url"
 
@@ -8,13 +10,129 @@ import AutoImport from "unplugin-auto-import/vite"
 import IconsResolver from "unplugin-icons/resolver"
 import Icons from "unplugin-icons/vite"
 import Components from "unplugin-vue-components/vite"
-import { defineConfig } from "vite"
+import { defineConfig, type Plugin } from "vite"
 import { createSvgIconsPlugin } from "vite-plugin-svg-icons-ng"
 import VueDevTools from "vite-plugin-vue-devtools"
 
 export const sharedAliases = {
   "@app/core": fileURLToPath(new URL("./src", import.meta.url)),
   "@serverSchema": fileURLToPath(new URL("../../schema/server", import.meta.url)),
+}
+
+/** 共享静态资源目录：各端未在自身 public 覆盖的文件由此提供 */
+const sharedPublicDir = fileURLToPath(new URL("./public", import.meta.url))
+
+const sharedPublicMimeTypes: Record<string, string> = {
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".wasm": "application/wasm",
+  ".moc3": "application/octet-stream",
+}
+
+/**
+ * 共享 public 条目是否允许对外提供与打包
+ * @param relativePath 相对于共享 public 的路径
+ * @returns live2d 目录下仅放行 Core 运行库，模型资源不随项目分发
+ */
+const isSharedPublicEntryAllowed = (relativePath: string): boolean => {
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "")
+  if (normalized === "live2d") return true
+  if (normalized.startsWith("live2d/")) return normalized === "live2d/Core" || normalized.startsWith("live2d/Core/")
+  return true
+}
+
+/**
+ * 解析共享 public 中可提供的文件
+ * @param rawUrl 请求地址
+ * @param appPublicDir 当前应用自身的 public 目录
+ * @returns 文件绝对路径；不存在、越界、被排除或被应用自身 public 同名文件覆盖时返回 null
+ */
+const resolveSharedPublicFile = (rawUrl: string, appPublicDir: string): string | null => {
+  let pathname = rawUrl.split("?")[0] ?? ""
+  try {
+    pathname = decodeURIComponent(pathname)
+  } catch (error) {
+    console.warn("解析共享 public 请求路径失败:", error)
+    return null
+  }
+  if (!pathname || pathname === "/") return null
+  if (!isSharedPublicEntryAllowed(pathname)) return null
+  const target = path.resolve(sharedPublicDir, `.${pathname}`)
+  if (!target.startsWith(`${sharedPublicDir}${path.sep}`)) return null
+  if (!existsSync(target) || !statSync(target).isFile()) return null
+  const appTarget = path.resolve(appPublicDir, `.${pathname}`)
+  if (appTarget.startsWith(`${appPublicDir}${path.sep}`) && existsSync(appTarget)) return null
+  return target
+}
+
+/**
+ * 将共享 public 递归复制到构建输出目录
+ * @param srcDir 共享 public 源目录
+ * @param outDir 构建输出目录
+ * @param appPublicDir 当前应用自身的 public 目录
+ * @param relativeDir 当前相对目录
+ */
+const copySharedPublic = async (srcDir: string, outDir: string, appPublicDir: string, relativeDir = ""): Promise<void> => {
+  const entries = await readdir(srcDir, { withFileTypes: true })
+  await mkdir(path.join(outDir, relativeDir), { recursive: true })
+  await Promise.all(
+    entries.map(async (entry) => {
+      const nextRelative = path.join(relativeDir, entry.name)
+      if (!isSharedPublicEntryAllowed(nextRelative)) return
+      const src = path.join(srcDir, entry.name)
+      if (entry.isDirectory()) {
+        await copySharedPublic(src, outDir, appPublicDir, nextRelative)
+        return
+      }
+      if (!entry.isFile()) return
+      const dest = path.join(outDir, nextRelative)
+      // 应用自身 public 优先，且不覆盖 Vite 已复制到输出目录的同名文件
+      if (existsSync(dest) || existsSync(path.join(appPublicDir, nextRelative))) return
+      await cp(src, dest)
+    })
+  )
+}
+
+/** 将 app_core/public 作为共享静态目录接入三端 dev 与 build */
+const sharedPublicPlugin = (): Plugin => {
+  let appPublicDir = path.resolve(process.cwd(), "public")
+  let outDir = path.resolve(process.cwd(), "dist")
+  return {
+    name: "app-core-shared-public",
+    configResolved(config) {
+      appPublicDir = path.resolve(config.root, config.publicDir || "public")
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || (req.method !== "GET" && req.method !== "HEAD")) return next()
+        const file = resolveSharedPublicFile(req.url, appPublicDir)
+        if (!file) return next()
+        res.statusCode = 200
+        res.setHeader("Content-Type", sharedPublicMimeTypes[path.extname(file).toLowerCase()] ?? "application/octet-stream")
+        res.setHeader("Cache-Control", "no-cache")
+        if (req.method === "HEAD") {
+          res.end()
+          return
+        }
+        createReadStream(file).on("error", next).pipe(res)
+      })
+    },
+    async closeBundle() {
+      await copySharedPublic(sharedPublicDir, outDir, appPublicDir)
+    },
+  }
 }
 
 export const sharedConfig = defineConfig({
@@ -24,6 +142,7 @@ export const sharedConfig = defineConfig({
     },
   },
   plugins: [
+    sharedPublicPlugin(),
     vue({
       template: {
         compilerOptions: {
@@ -82,7 +201,7 @@ export const sharedConfig = defineConfig({
     // 产物里不可能出现两份，故不再列入；若将来某端重新直接 import vue-router，需要把它加回来。
     // vistaview 有模块级单例（同一时刻只允许一个实例打开）并向 body 挂载 DOM、注入全局样式，
     // 出现两份物理副本会导致实例互不可见与样式重复，必须参与去重。
-    dedupe: ["vue", "pinia", "reka-ui", "@vueuse/core", "@vueuse/motion", "vistaview"],
+    dedupe: ["vue", "pinia", "reka-ui", "@vueuse/core", "@vueuse/motion", "vistaview", "pixi.js"],
   },
   optimizeDeps: {},
   // 开启并指定缓存目录，加快构建速度

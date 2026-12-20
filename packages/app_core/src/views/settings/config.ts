@@ -1,4 +1,4 @@
-import { Info, Megaphone, RefreshCcw, Settings2, UserRound } from "@lucide/vue"
+import { Images, Info, Megaphone, RefreshCcw, Settings2, UserRound } from "@lucide/vue"
 
 import { openUrl } from "@app/core/adapters/utils"
 import useDevice from "@app/core/hooks/useDevice"
@@ -8,6 +8,7 @@ import { settingMeta } from "@app/core/views/settings/schema.js"
 
 import AboutSection from "./components/AboutSection.vue"
 import AnnouncementSection from "./components/AnnouncementSection.vue"
+import Live2DSettingsSources from "./components/Live2DSettingsSources.vue"
 import UpdateSection from "./components/UpdateSection.vue"
 import { defineSettingsField, type AboutAppInfo, type SettingsSectionConfig } from "./types"
 
@@ -89,6 +90,21 @@ export const settingsSections: SettingsSectionConfig[] = [
         }),
       },
     ],
+  },
+  {
+    id: "live2d",
+    title: "Live2D",
+    icon: Images,
+    visible: true,
+    fields: [
+      {
+        ...defineSettingsField("live2d.resourcePath", {
+          type: "path",
+          placeholder: "选择或输入 Live2D 资源文件夹路径",
+        }),
+      },
+    ],
+    component: Live2DSettingsSources,
   },
   /* 单独设置页面 */
   {
