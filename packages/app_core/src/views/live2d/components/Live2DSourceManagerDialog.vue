@@ -205,7 +205,7 @@ watch(open, (visible) => {
           <div class="min-w-0 flex-1">
             <DialogHeader class="gap-1">
               <DialogTitle class="text-base font-semibold tracking-tight">
-                {{ mode === "add" ? "添加下载源" : "管理下载源" }}
+                {{ mode === "add" ? "添加源" : "管理源" }}
               </DialogTitle>
               <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
                 {{

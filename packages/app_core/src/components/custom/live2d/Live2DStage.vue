@@ -11,9 +11,10 @@ import {
   type Live2DStageHandle,
   type Live2DStageStatus,
 } from "@app/core/utils/live2d"
+import { useWindowSuspended } from "@app/core/utils/windowActivity"
 import { Button } from "@shadcn/ui/button"
 
-import type { Live2DSprite, Priority as Live2DPriority } from "easy-live2d"
+import type { Live2DFrameParameters, Live2DSprite, Priority as Live2DPriority } from "easy-live2d"
 import type { Application } from "pixi.js"
 
 const props = withDefaults(
@@ -26,8 +27,12 @@ const props = withDefaults(
     idleMotionGroup?: string
     /** 是否允许拖拽立绘位置 */
     draggable?: boolean
+    /** 是否显示舞台内置工具条与加载遮罩（桌宠透明窗口下关闭） */
+    chrome?: boolean
+    /** 是否开启鼠标追踪（视线与头部跟随鼠标移动） */
+    mouseFollow?: boolean
   }>(),
-  { draggable: true }
+  { draggable: true, chrome: true, mouseFollow: false }
 )
 
 const emit = defineEmits<{
@@ -51,6 +56,7 @@ const modelName = computed(
 
 const status = shallowRef<Live2DStageStatus>("loading")
 const errorMessage = shallowRef("")
+const windowSuspended = useWindowSuspended()
 const zoom = ref(1)
 const zoomPercent = computed(() => Math.round(zoom.value * 100))
 const isDragging = ref(false)
@@ -58,8 +64,19 @@ const isDragging = ref(false)
 const MIN_ZOOM = 0.4
 const MAX_ZOOM = 10
 const ZOOM_FACTOR = 1.15
+/**
+ * 模型绘制视口缩放系数：部分模型的绘制内容会超出 model3.json 画布范围，
+ * 适当缩小视图可避免头部等区域被画布边界裁剪。
+ */
+const STAGE_VIEW_SCALE = 0.75
 /** 超过该像素位移才视为拖动，避免点击时误移动立绘 */
 const DRAG_THRESHOLD = 3
+/** 鼠标追踪视线缓动速度（数值越大跟随越快） */
+const LOOK_SMOOTHING = 10
+/** 全局光标轮询间隔（毫秒）：鼠标离开桌宠窗口后仍继续追踪 */
+const CURSOR_POLL_INTERVAL_MS = 80
+/** 像素命中检测的透明度阈值：低于该值视为空白区域 */
+const HIT_ALPHA_THRESHOLD = 16
 
 let disposed = false
 let sessionSeed = 0
@@ -76,6 +93,16 @@ let dragStartClientY = 0
 let dragLastClientX = 0
 let dragLastClientY = 0
 let dragActive = false
+/** 鼠标追踪目标与当前偏移（以舞台中心为原点，-1..1） */
+let lookTargetX = 0
+let lookTargetY = 0
+let lookCurrentX = 0
+let lookCurrentY = 0
+let trackingPointer = false
+let cursorPollTimer: number | null = null
+let cursorPolling = false
+let sampleCanvas: HTMLCanvasElement | null = null
+let sampleContext: CanvasRenderingContext2D | null = null
 
 /**
  * 同步舞台状态并通知外部
@@ -154,6 +181,139 @@ const onWheel = (event: WheelEvent) => {
   setZoom(zoom.value * factor)
 }
 
+/**
+ * 命中检测：判断指针位置是否落在模型实际绘制的像素上
+ * @param clientX 视口横坐标
+ * @param clientY 视口纵坐标
+ * @returns 命中模型身体返回 true，空白/透明区域返回 false
+ */
+const hitTest = (clientX: number, clientY: number): boolean => {
+  const container = containerRef.value
+  const canvas = container?.querySelector<HTMLCanvasElement>("canvas")
+  if (!container || !canvas || status.value !== "ready") return false
+  const rect = canvas.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return false
+  const cssX = clientX - rect.left
+  const cssY = clientY - rect.top
+  if (cssX < 0 || cssY < 0 || cssX >= rect.width || cssY >= rect.height) return false
+  if (!sampleCanvas) {
+    sampleCanvas = document.createElement("canvas")
+    sampleCanvas.width = 1
+    sampleCanvas.height = 1
+    sampleContext = sampleCanvas.getContext("2d", { willReadFrequently: true })
+  }
+  if (!sampleContext) return false
+  const scaleX = canvas.width / rect.width
+  const scaleY = canvas.height / rect.height
+  sampleContext.clearRect(0, 0, 1, 1)
+  sampleContext.drawImage(canvas, cssX * scaleX, cssY * scaleY, 1, 1, 0, 0, 1, 1)
+  const alpha = sampleContext.getImageData(0, 0, 1, 1).data[3] ?? 0
+  return alpha > HIT_ALPHA_THRESHOLD
+}
+
+/**
+ * 根据指针位置更新鼠标追踪目标（以舞台中心为原点归一化到 -1..1）
+ * @param clientX 视口横坐标
+ * @param clientY 视口纵坐标
+ */
+const updateLookTarget = (clientX: number, clientY: number) => {
+  const container = containerRef.value
+  if (!container) return
+  const rect = container.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  const offsetX = (clientX - rect.left - rect.width / 2) / (rect.width / 2)
+  const offsetY = (rect.height / 2 - (clientY - rect.top)) / (rect.height / 2)
+  lookTargetX = Math.max(-1, Math.min(1, offsetX))
+  lookTargetY = Math.max(-1, Math.min(1, offsetY))
+}
+
+/**
+ * 根据全局屏幕坐标更新鼠标追踪目标（鼠标远离桌宠窗口后仍可继续追踪）
+ * @param screenX 鼠标屏幕横坐标（逻辑像素）
+ * @param screenY 鼠标屏幕纵坐标（逻辑像素）
+ */
+const updateLookTargetFromScreen = (screenX: number, screenY: number) => {
+  const container = containerRef.value
+  if (!container) return
+  const rect = container.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  // 桌宠为无边框窗口，视口左上角即窗口左上角
+  const centerX = window.screenX + rect.left + rect.width / 2
+  const centerY = window.screenY + rect.top + rect.height / 2
+  const offsetX = (screenX - centerX) / Math.max(rect.width / 2, 1)
+  const offsetY = (centerY - screenY) / Math.max(rect.height / 2, 1)
+  lookTargetX = Math.max(-1, Math.min(1, offsetX))
+  lookTargetY = Math.max(-1, Math.min(1, offsetY))
+}
+
+/** 轮询全局鼠标位置并更新追踪目标，平台不支持或调用失败时保持现状 */
+const pollCursorPosition = async () => {
+  if (cursorPolling) return
+  cursorPolling = true
+  try {
+    const cursor = await getLive2DAdapter().getScreenCursorPosition()
+    if (cursor) updateLookTargetFromScreen(cursor.x, cursor.y)
+  } catch (error) {
+    console.error("读取全局鼠标位置失败:", error)
+  } finally {
+    cursorPolling = false
+  }
+}
+
+/** 重置鼠标追踪目标，视线回到正前方 */
+const resetLookTarget = () => {
+  lookTargetX = 0
+  lookTargetY = 0
+}
+
+const onWindowPointerMove = (event: PointerEvent) => {
+  if (!props.mouseFollow) return
+  updateLookTarget(event.clientX, event.clientY)
+}
+
+/**
+ * 按需启停窗口级指针监听与全局光标轮询（鼠标追踪开启时持续跟随）
+ * @param enabled 是否启用鼠标追踪
+ */
+const setPointerTracking = (enabled: boolean) => {
+  if (enabled === trackingPointer) return
+  trackingPointer = enabled
+  if (enabled) {
+    window.addEventListener("pointermove", onWindowPointerMove)
+    void pollCursorPosition()
+    cursorPollTimer = window.setInterval(() => void pollCursorPosition(), CURSOR_POLL_INTERVAL_MS)
+  } else {
+    window.removeEventListener("pointermove", onWindowPointerMove)
+    if (cursorPollTimer !== null) {
+      window.clearInterval(cursorPollTimer)
+      cursorPollTimer = null
+    }
+    resetLookTarget()
+  }
+}
+
+/**
+ * 每帧把平滑后的视线偏移叠加到模型头部与眼球参数上
+ * @param parameters 当前帧模型参数访问器
+ * @param deltaTime 帧间隔（秒）
+ */
+const applyLookAt = (parameters: Live2DFrameParameters, deltaTime: number) => {
+  const factor = Math.min(1, deltaTime * LOOK_SMOOTHING)
+  lookCurrentX += (lookTargetX - lookCurrentX) * factor
+  lookCurrentY += (lookTargetY - lookCurrentY) * factor
+  if (Math.abs(lookCurrentX) < 0.001 && Math.abs(lookCurrentY) < 0.001) {
+    lookCurrentX = 0
+    lookCurrentY = 0
+    return
+  }
+  parameters.addParameterValueById("ParamAngleX", lookCurrentX * 30)
+  parameters.addParameterValueById("ParamAngleY", lookCurrentY * 30)
+  parameters.addParameterValueById("ParamAngleZ", lookCurrentX * lookCurrentY * -30)
+  parameters.addParameterValueById("ParamBodyAngleX", lookCurrentX * 10)
+  parameters.addParameterValueById("ParamEyeBallX", lookCurrentX)
+  parameters.addParameterValueById("ParamEyeBallY", lookCurrentY)
+}
+
 /** 重置拖动状态 */
 const resetDrag = () => {
   dragPointerId = null
@@ -191,6 +351,7 @@ const onPointerMove = (event: PointerEvent) => {
     dragActive = true
     isDragging.value = true
   }
+  updateLookTarget(event.clientX, event.clientY)
   const deltaX = event.clientX - dragLastClientX
   const deltaY = event.clientY - dragLastClientY
   dragLastClientX = event.clientX
@@ -208,11 +369,15 @@ const onPointerEnd = (event: PointerEvent) => {
   const container = containerRef.value
   if (container?.hasPointerCapture(event.pointerId)) container.releasePointerCapture(event.pointerId)
   resetDrag()
+  if (!props.mouseFollow) resetLookTarget()
 }
 
 /** 释放已就绪的 Pixi 实例、模型与 Blob URL */
 const disposeRuntime = () => {
   resetDrag()
+  resetLookTarget()
+  lookCurrentX = 0
+  lookCurrentY = 0
   resizeObserver?.disconnect()
   resizeObserver = null
   cancelPendingInit?.()
@@ -292,6 +457,9 @@ const initStage = async (session: number): Promise<void> => {
 
     const info = createLive2DModelInfo(bundle.modelJSON, props.idleMotionGroup)
     Config.MotionGroupIdle = info.idleMotionGroup
+    Config.ViewScale = STAGE_VIEW_SCALE
+    // 关闭库内置的拖拽跟随，改由组件内可控的 mouseFollow 追踪实现，避免拖动后残留追踪状态
+    Config.MouseFollow = false
 
     const normalizedModelPath = props.modelPath
       .trim()
@@ -319,6 +487,8 @@ const initStage = async (session: number): Promise<void> => {
       autoDensity: true,
       resolution: Math.max(window.devicePixelRatio || 1, 1),
       antialias: true,
+      // 保留绘制缓冲，供指针命中检测读取像素透明度
+      preserveDrawingBuffer: true,
     })
     localApp = pixiApp
     localCanvas = null
@@ -335,6 +505,7 @@ const initStage = async (session: number): Promise<void> => {
     localSprite = live2dSprite
     live2dSprite.anchor.set(0.5)
     pixiApp.stage.addChild(live2dSprite)
+    live2dSprite.onBeforePhysics((parameters, deltaTime) => applyLookAt(parameters, deltaTime))
 
     await live2dSprite.ready
     if (isStale()) {
@@ -347,6 +518,7 @@ const initStage = async (session: number): Promise<void> => {
 
     app = localApp
     localApp = null
+    if (windowSuspended.value) pixiApp.ticker.stop()
     sprite = localSprite
     localSprite = null
     revokeAssets = localRevoke
@@ -405,6 +577,7 @@ const setExpression = (expressionId: string): void => {
 defineExpose<Live2DStageHandle>({
   playMotion,
   setExpression,
+  hitTest,
 })
 
 onMounted(() => {
@@ -419,9 +592,23 @@ watch(
   }
 )
 
+watch(
+  () => props.mouseFollow,
+  (enabled) => setPointerTracking(enabled),
+  { immediate: true }
+)
+
+// 主窗口隐藏到托盘或最小化时停止 Pixi 渲染循环，恢复显示后重新启动
+watch(windowSuspended, (suspended) => {
+  if (!app) return
+  if (suspended) app.ticker.stop()
+  else app.ticker.start()
+})
+
 onBeforeUnmount(() => {
   disposed = true
   sessionSeed += 1
+  setPointerTracking(false)
   disposeRuntime()
 })
 </script>
@@ -440,7 +627,7 @@ onBeforeUnmount(() => {
     />
 
     <div
-      v-if="status === 'ready'"
+      v-if="status === 'ready' && chrome"
       class="bg-card/80 border-border/60 absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-bl-xl border border-t-0 border-r-0 p-1 shadow-[0_10px_30px_-18px_rgba(99,102,241,0.9)] backdrop-blur-xl"
     >
       <Button variant="ghost" size="icon-sm" aria-label="缩小立绘" title="缩小" @click="zoomOut">
@@ -455,13 +642,27 @@ onBeforeUnmount(() => {
       </Button>
     </div>
 
-    <div v-if="status === 'loading'" class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-slate-950/35 backdrop-blur-sm">
-      <span class="size-8 animate-spin rounded-full border-2 border-indigo-200/25 border-t-indigo-200" />
-      <p class="text-sm text-slate-200/80">正在加载 {{ modelName }} 立绘…</p>
+    <div
+      v-if="status === 'loading'"
+      class="absolute z-10 flex items-center justify-center"
+      :class="chrome ? 'inset-0 flex-col gap-3 bg-slate-950/35 backdrop-blur-sm' : 'inset-x-0 bottom-4'"
+    >
+      <template v-if="chrome">
+        <span class="size-8 animate-spin rounded-full border-2 border-indigo-200/25 border-t-indigo-200" />
+        <p class="text-sm text-slate-200/80">正在加载 {{ modelName }} 立绘…</p>
+      </template>
+      <span v-else class="flex items-center gap-2 rounded-full bg-slate-950/65 px-3 py-1.5 text-xs text-slate-100 backdrop-blur-sm">
+        <span class="size-3.5 animate-spin rounded-full border-2 border-slate-200/30 border-t-slate-200" />
+        正在加载 {{ modelName }}…
+      </span>
     </div>
 
-    <div v-else-if="status === 'error'" class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
-      <CircleAlert class="size-9 text-rose-300" />
+    <div
+      v-else-if="status === 'error'"
+      class="absolute z-10 flex flex-col items-center text-center"
+      :class="chrome ? 'inset-0 justify-center gap-3 px-6' : 'inset-x-3 bottom-3 gap-2 rounded-xl bg-slate-950/70 px-4 py-3 backdrop-blur-sm'"
+    >
+      <CircleAlert :class="chrome ? 'size-9 text-rose-300' : 'size-5 text-rose-300'" />
       <p class="text-sm font-medium text-rose-100">立绘加载失败</p>
       <p class="max-w-md text-xs leading-relaxed break-words text-rose-100/70">{{ errorMessage }}</p>
       <Button variant="outline" size="sm" @click="restart">

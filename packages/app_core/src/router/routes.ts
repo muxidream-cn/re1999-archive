@@ -46,12 +46,12 @@ export const routes: RouteRecordRaw[] = [
         },
       },
       {
-        name: "live2d-test", //Live2D 立绘测试
+        name: "live2d", //Live2D 立绘
         path: "live2d",
         component: () => import("@app/core/views/live2d/Index.vue"),
         meta: {
-          title: "Live2D 测试",
-          label: "Live2D 测试",
+          title: "Live2D",
+          label: "Live2D",
         },
       },
     ],

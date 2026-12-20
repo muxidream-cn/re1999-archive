@@ -259,6 +259,13 @@
 
   --tag-foreground: #382c29;
 }
+/* 主窗口隐藏到托盘或最小化时暂停 CSS 动画，减少后台渲染开销 */
+html.app-suspended *,
+html.app-suspended *::before,
+html.app-suspended *::after {
+  animation-play-state: paused !important;
+}
+
 /* 暴露给 Tailwind，生成 bg-tag-version 等类名 */
 @theme inline {
   --color-tag-version: var(--tag-version);

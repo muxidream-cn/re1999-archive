@@ -21,13 +21,18 @@ defineProps<{
       </CardHeader>
 
       <CardContent>
+        <!-- 自定义区块前置：如 Live2D 下载源需排在字段之前 -->
+        <div v-if="section.component && section.componentFirst" :class="{ 'border-b': section.fields?.length }">
+          <component :is="section.component" v-bind="section.componentProps" />
+        </div>
+
         <!-- 通用字段：schema 驱动渲染 -->
         <div v-if="section.fields?.length" class="divide-y">
           <SettingsField v-for="field in section.fields" :key="field.key" :field="field" />
         </div>
 
         <!-- 自定义区块：公告 / 检查更新 / 关于 / Live2D 下载源管理等 -->
-        <div v-if="section.component" :class="{ 'border-t': section.fields?.length }">
+        <div v-if="section.component && !section.componentFirst" :class="{ 'border-t': section.fields?.length }">
           <component :is="section.component" v-bind="section.componentProps" />
         </div>
       </CardContent>

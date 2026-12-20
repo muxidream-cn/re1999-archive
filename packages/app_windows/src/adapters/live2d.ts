@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { appConfigDir, join } from "@tauri-apps/api/path"
+import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window"
 import { open } from "@tauri-apps/plugin-dialog"
 
 import type {
@@ -9,6 +10,7 @@ import type {
   Live2DDownloadJob,
   Live2DDownloadProgress,
   Live2DDownloadRemovedEvent,
+  Live2DPetSession,
   Live2DResourceAdapter,
   RemoteLive2DModelInfo,
 } from "@app/core/adapters/live2d"
@@ -16,6 +18,7 @@ import type {
 export const createWindowsLive2DAdapter = (): Live2DResourceAdapter => ({
   supported: true,
   canDownloadRemote: true,
+  canUseDesktopPet: true,
   pickDirectory: async () => {
     const selected = await open({
       directory: true,
@@ -43,6 +46,8 @@ export const createWindowsLive2DAdapter = (): Live2DResourceAdapter => ({
     invoke<GithubDirectoryListing>("list_github_directories", { owner, repo, reference, path }),
   listRemoteModels: (source) => invoke<string[]>("list_remote_live2d_models", { source }),
   inspectRemoteModels: (source) => invoke<RemoteLive2DModelInfo[]>("inspect_remote_live2d_models", { source }),
+  deleteModel: (root, modelPath) => invoke<void>("delete_live2d_model", { root, modelPath }),
+  openResourceFolder: (root) => invoke<void>("open_live2d_resource_folder", { root }),
   startDownloadJob: (request) => invoke<Live2DDownloadJob>("start_live2d_download_job", { request }),
   listDownloadJobs: (root) => invoke<Live2DDownloadJob[]>("list_live2d_download_jobs", { root }),
   getDownloadJob: (root, jobId) => invoke<Live2DDownloadJob>("get_live2d_download_job", { root, jobId }),
@@ -58,4 +63,29 @@ export const createWindowsLive2DAdapter = (): Live2DResourceAdapter => ({
       for (const unlisten of unlisteners) unlisten()
     }
   },
+  openDesktopPet: (root, modelPath) => invoke<Live2DPetSession>("open_live2d_pet", { root, modelPath }),
+  getDesktopPetSession: () => invoke<Live2DPetSession | null>("get_live2d_pet_session"),
+  closeDesktopPet: () => invoke<void>("close_live2d_pet"),
+  setDesktopPetAlwaysOnTop: (alwaysOnTop) => invoke<void>("set_live2d_pet_always_on_top", { alwaysOnTop }),
+  setDesktopPetScale: (scale) => invoke<void>("set_live2d_pet_scale", { scale }),
+  setDesktopPetLocked: (locked) => invoke<void>("set_live2d_pet_locked", { locked }),
+  setDesktopPetClickThrough: (clickThrough) => invoke<void>("set_live2d_pet_click_through", { clickThrough }),
+  setDesktopPetMouseFollow: (mouseFollow) => invoke<void>("set_live2d_pet_mouse_follow", { mouseFollow }),
+  setDesktopPetPassthrough: (passthrough) => invoke<void>("set_live2d_pet_passthrough", { passthrough }),
+  getCursorWindowRelativePosition: async () => {
+    const window = getCurrentWindow()
+    const [cursor, position, size] = await Promise.all([cursorPosition(), window.innerPosition(), window.innerSize()])
+    if (size.width <= 0 || size.height <= 0) return null
+    const x = (cursor.x - position.x) / size.width
+    const y = (cursor.y - position.y) / size.height
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null
+    return { x, y }
+  },
+  getScreenCursorPosition: async () => {
+    const position = await cursorPosition()
+    const ratio = window.devicePixelRatio || 1
+    return { x: position.x / ratio, y: position.y / ratio }
+  },
+  subscribeDesktopPetSession: (handler) => listen<Live2DPetSession | null>("live2d-pet-session", (event) => handler(event.payload)),
+  startDesktopPetDrag: () => getCurrentWindow().startDragging(),
 })

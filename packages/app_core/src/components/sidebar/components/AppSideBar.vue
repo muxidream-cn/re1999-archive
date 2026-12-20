@@ -73,7 +73,7 @@ const data = {
           url: "/wallpaper/role",
         },
         {
-          title: "Live2D 测试",
+          title: "Live2D",
           url: "/wallpaper/live2d",
         },
         {

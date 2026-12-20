@@ -1,14 +1,37 @@
 <script setup lang="ts">
-import { Check, CircleAlert, Download, FolderOpen, Images, Loader, RefreshCcw, Settings2, Sparkles } from "@lucide/vue"
+import {
+  Check,
+  CircleAlert,
+  Download,
+  FolderOpen,
+  Images,
+  Loader,
+  PawPrint,
+  RefreshCcw,
+  RotateCcw,
+  Settings2,
+  Sparkles,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "@lucide/vue"
 import { toast } from "vue-sonner"
 
-import { getLive2DAdapter } from "@app/core/adapters/live2d"
+import {
+  getLive2DAdapter,
+  LIVE2D_PET_MAX_PERCENT,
+  LIVE2D_PET_MIN_PERCENT,
+  normalizeLive2DPetScalePercent,
+  type Live2DPetSession,
+} from "@app/core/adapters/live2d"
 import Live2DStage from "@app/core/components/custom/live2d/Live2DStage.vue"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
+import { pickDefaultLive2DModel } from "@app/core/utils/live2dSettings"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Card } from "@shadcn/ui/card"
+import { Input } from "@shadcn/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
 
 import Live2DDownloadDialog from "./components/Live2DDownloadDialog.vue"
@@ -23,7 +46,10 @@ const downloadStore = useLive2DDownloadStore()
 const resourcePath = computed(() => settings.getValue("live2d.resourcePath") ?? "")
 const adapterSupported = computed(() => adapter.supported)
 const canDownloadRemote = computed(() => adapter.canDownloadRemote)
+const canUseDesktopPet = computed(() => adapter.canUseDesktopPet)
 const downloadDialogOpen = ref(false)
+const petOpening = ref(false)
+const petSession = ref<Live2DPetSession | null>(null)
 
 const models = ref<string[]>([])
 const selectedModel = ref("")
@@ -38,6 +64,7 @@ const activeMotion = ref("")
 const activeExpression = ref("")
 
 let listSeed = 0
+let unsubscribePetSession: (() => void) | null = null
 
 const MOTION_LABELS: Record<string, string> = {
   b_idle: "待机",
@@ -122,8 +149,162 @@ const openDownloadDialog = () => {
   downloadDialogOpen.value = true
 }
 
+const petButtonDisabled = computed(
+  () =>
+    !adapterSupported.value ||
+    !canUseDesktopPet.value ||
+    listing.value ||
+    !resourcePath.value.trim() ||
+    !selectedModel.value ||
+    stageStatus.value !== "ready"
+)
+
+const petButtonHint = computed(() => {
+  if (!adapterSupported.value || !canUseDesktopPet.value) return "当前平台暂不支持将模型设为桌宠"
+  if (listing.value) return "正在扫描本地模型，请稍候"
+  if (!resourcePath.value.trim()) return "请先配置 Live2D 资源文件夹"
+  if (!selectedModel.value) return "请先选择 Live2D 模型"
+  if (stageStatus.value === "loading") return "模型加载中，请稍候"
+  if (stageStatus.value === "error") return "模型加载失败，无法设为桌宠"
+  return "将当前模型设为透明桌面宠物窗口"
+})
+
+const handleOpenDesktopPet = async () => {
+  if (petButtonDisabled.value || petOpening.value) return
+  petOpening.value = true
+  try {
+    petSession.value = await adapter.openDesktopPet(resourcePath.value.trim(), selectedModel.value)
+    // “设为桌宠”与设置中的“桌宠模式”是同一状态，打开后同步开启
+    settings.setValue("live2d.petMode", true)
+  } catch (error) {
+    console.error("设置 Live2D 桌宠失败:", error)
+    toast.error(error instanceof Error ? error.message : "设置桌宠失败")
+  } finally {
+    petOpening.value = false
+  }
+}
+
+/** 主程序桌宠控制区使用的缩放档位（与桌宠右键菜单保持一致，最大放大至 10 倍） */
+const PET_SCALE_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8, 10] as const
+
+const petScalePercent = computed(() => Math.round((petSession.value?.scale ?? 1) * 100))
+const previousPetScale = computed(() => {
+  const current = petSession.value?.scale ?? 1
+  return [...PET_SCALE_OPTIONS].reverse().find((option) => option < current - 0.001) ?? null
+})
+const nextPetScale = computed(() => {
+  const current = petSession.value?.scale ?? 1
+  return PET_SCALE_OPTIONS.find((option) => option > current + 0.001) ?? null
+})
+const petScaleResetDisabled = computed(() => Math.abs((petSession.value?.scale ?? 1) - 1) < 0.001)
+/** 缩放百分比输入草稿（允许输入任意整数百分比微调） */
+const petScaleDraft = shallowRef<string | number>("")
+
+watch(
+  petScalePercent,
+  (percent) => {
+    petScaleDraft.value = String(percent)
+  },
+  { immediate: true }
+)
+
+const petErrorMessage = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
+
+const updatePetSession = async (patch: Partial<Live2DPetSession>, action: () => Promise<void>, fallback: string) => {
+  const current = petSession.value
+  if (!current) return
+  try {
+    await action()
+    petSession.value = { ...current, ...patch }
+  } catch (error) {
+    console.error(`${fallback}:`, error)
+    toast.error(petErrorMessage(error, fallback))
+  }
+}
+
+const togglePetAlwaysOnTop = () => {
+  const current = petSession.value
+  if (!current) return
+  const next = !current.alwaysOnTop
+  return updatePetSession({ alwaysOnTop: next }, () => adapter.setDesktopPetAlwaysOnTop(next), "切换桌宠置顶失败")
+}
+
+const togglePetLocked = () => {
+  const current = petSession.value
+  if (!current) return
+  const next = !current.locked
+  return updatePetSession({ locked: next }, () => adapter.setDesktopPetLocked(next), "切换桌宠锁定失败")
+}
+
+const togglePetClickThrough = () => {
+  const current = petSession.value
+  if (!current) return
+  const next = !current.clickThrough
+  return updatePetSession({ clickThrough: next }, () => adapter.setDesktopPetClickThrough(next), "切换桌宠鼠标穿透失败")
+}
+
+const togglePetMouseFollow = () => {
+  const current = petSession.value
+  if (!current) return
+  const next = !current.mouseFollow
+  return updatePetSession({ mouseFollow: next }, () => adapter.setDesktopPetMouseFollow(next), "切换桌宠鼠标追踪失败")
+}
+
+const applyPetScale = (scale: number) => {
+  const current = petSession.value
+  if (!current || Math.abs(current.scale - scale) < 0.001) return
+  return updatePetSession({ scale }, () => adapter.setDesktopPetScale(scale), "调整桌宠缩放失败")
+}
+
+const zoomOutPet = () => {
+  if (previousPetScale.value) return applyPetScale(previousPetScale.value)
+}
+
+const zoomInPet = () => {
+  if (nextPetScale.value) return applyPetScale(nextPetScale.value)
+}
+
+const resetPetScale = () => applyPetScale(1)
+
+/** 提交输入框中的百分比微调值，非法输入回退为当前比例 */
+const commitPetScaleDraft = async () => {
+  const percent = normalizeLive2DPetScalePercent(petScaleDraft.value, petScalePercent.value)
+  petScaleDraft.value = String(percent)
+  if (percent === petScalePercent.value) return
+  await applyPetScale(percent / 100)
+  petScaleDraft.value = String(petScalePercent.value)
+}
+
+const closePet = async () => {
+  try {
+    await adapter.closeDesktopPet()
+    // 退出桌宠与设置中的“桌宠模式”是同一状态，退出后同步关闭
+    settings.setValue("live2d.petMode", false)
+    petSession.value = null
+  } catch (error) {
+    console.error("退出桌宠失败:", error)
+    toast.error(petErrorMessage(error, "退出桌宠失败"))
+  }
+}
+
+const subscribePetSession = async () => {
+  if (!canUseDesktopPet.value) return
+  try {
+    unsubscribePetSession = await adapter.subscribeDesktopPetSession((next) => {
+      petSession.value = next
+    })
+  } catch (error) {
+    console.error("订阅桌宠会话事件失败:", error)
+  }
+  try {
+    petSession.value = await adapter.getDesktopPetSession()
+  } catch (error) {
+    console.error("读取桌宠会话失败:", error)
+  }
+}
+
 /**
- * 扫描资源目录下的模型，优先选择指定模型，其次按约定选择 300301_hujisheng
+ * 扫描资源目录下的模型，优先选择指定模型，其次跟随设置中的默认桌宠模型
  * @param preferredModel 下载完成后需要优先选中的模型相对目录标识
  */
 const loadModels = async (preferredModel?: string) => {
@@ -158,8 +339,7 @@ const loadModels = async (preferredModel?: string) => {
     if (preferredModel && result.includes(preferredModel)) {
       selectedModel.value = preferredModel
     } else if (!result.includes(selectedModel.value)) {
-      const fallback = result.find((model) => model === "300301_hujisheng" || model.endsWith("/300301_hujisheng"))
-      selectedModel.value = fallback ?? result[0]
+      selectedModel.value = pickDefaultLive2DModel(result, settings.getValue("live2d.defaultPetModel"))
     }
   } catch (error) {
     if (seed !== listSeed) return
@@ -234,6 +414,12 @@ watch(selectedModel, () => {
 
 onMounted(() => {
   void loadModels()
+  void subscribePetSession()
+})
+
+onBeforeUnmount(() => {
+  unsubscribePetSession?.()
+  unsubscribePetSession = null
 })
 </script>
 
@@ -273,8 +459,76 @@ onMounted(() => {
           <RefreshCcw class="size-3.5" :class="{ 'animate-spin': listing }" />
           重新扫描
         </Button>
+        <Button variant="outline" size="sm" :disabled="petButtonDisabled || petOpening" :title="petButtonHint" @click="handleOpenDesktopPet">
+          <PawPrint class="size-3.5" />
+          {{ petOpening ? "正在打开…" : "设为桌宠" }}
+        </Button>
       </div>
     </div>
+
+    <Card
+      v-if="petSession"
+      class="ring-border/50 bg-card/75 flex shrink-0 flex-row items-center justify-between gap-2 border-0 px-3 py-2 ring-1 backdrop-blur-xl"
+    >
+      <div class="mr-auto flex items-center justify-between gap-2 text-sm font-medium">
+        <PawPrint class="text-primary size-4" />
+        桌宠控制
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button size="sm" :variant="petSession.alwaysOnTop ? 'default' : 'outline'" title="切换桌宠窗口是否始终置顶" @click="togglePetAlwaysOnTop">
+          {{ petSession.alwaysOnTop ? "已置顶" : "置顶显示" }}
+        </Button>
+        <div class="flex items-center gap-1">
+          <Button variant="outline" size="icon-sm" title="缩小桌宠" :disabled="!previousPetScale" @click="zoomOutPet">
+            <ZoomOut class="size-3.5" />
+          </Button>
+          <div class="flex items-center gap-0.5" title="微调桌宠缩放百分比（50–1000），回车或失焦生效">
+            <Input
+              v-model="petScaleDraft"
+              type="number"
+              inputmode="numeric"
+              :min="LIVE2D_PET_MIN_PERCENT"
+              :max="LIVE2D_PET_MAX_PERCENT"
+              step="1"
+              aria-label="桌宠缩放百分比"
+              class="h-7 w-18 px-1 text-center font-mono text-xs"
+              @keydown.enter.prevent="commitPetScaleDraft"
+              @blur="commitPetScaleDraft"
+            />
+            <span class="text-muted-foreground font-mono text-xs">%</span>
+          </div>
+          <Button variant="outline" size="icon-sm" title="放大桌宠" :disabled="!nextPetScale" @click="zoomInPet">
+            <ZoomIn class="size-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon-sm" title="重置桌宠缩放为 100%" :disabled="petScaleResetDisabled" @click="resetPetScale">
+            <RotateCcw class="size-3.5" />
+          </Button>
+        </div>
+        <Button size="sm" :variant="petSession.locked ? 'default' : 'outline'" title="锁定后不可拖动或点击模型" @click="togglePetLocked">
+          {{ petSession.locked ? "已锁定" : "锁定桌宠" }}
+        </Button>
+        <Button
+          size="sm"
+          :variant="petSession.clickThrough ? 'default' : 'outline'"
+          title="开启后鼠标操作穿透桌宠窗口，可在此处恢复鼠标交互"
+          @click="togglePetClickThrough"
+        >
+          {{ petSession.clickThrough ? "已穿透" : "鼠标穿透" }}
+        </Button>
+        <Button
+          size="sm"
+          :variant="petSession.mouseFollow ? 'default' : 'outline'"
+          title="开启后桌宠的视线与头部会跟随鼠标移动；关闭后保持正前方"
+          @click="togglePetMouseFollow"
+        >
+          {{ petSession.mouseFollow ? "已追踪鼠标" : "鼠标追踪" }}
+        </Button>
+        <Button variant="outline" size="sm" title="关闭桌宠窗口" @click="closePet">
+          <X class="size-3.5" />
+          退出桌宠
+        </Button>
+      </div>
+    </Card>
 
     <Card v-if="!adapterSupported" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
       <div class="mx-auto flex max-w-md flex-col items-center gap-3">
@@ -404,11 +658,11 @@ onMounted(() => {
         </Card>
 
         <div class="text-muted-foreground px-1 text-left text-[11px] leading-relaxed">
-          提示：300301_hujisheng 没有可点击区域（HitAreas），测试以动作播放与表情切换为主。
+          提示：300301_hujisheng 没有可点击区域（HitAreas），以动作播放与表情切换为主。
         </div>
       </div>
     </div>
 
-    <Live2DDownloadDialog v-model:open="downloadDialogOpen" :resource-path="resourcePath" :installed-models="models" />
+    <Live2DDownloadDialog v-model:open="downloadDialogOpen" :resource-path="resourcePath" :installed-models="models" @deleted="loadModels()" />
   </div>
 </template>

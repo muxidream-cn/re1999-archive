@@ -34,6 +34,12 @@ export interface Live2DModelInfo {
 export interface Live2DStageHandle {
   playMotion: (group: string, no?: number) => Promise<void>
   setExpression: (expressionId: string) => void
+  /**
+   * 命中检测：判断坐标是否落在模型实际绘制的像素上
+   * @param clientX 视口横坐标
+   * @param clientY 视口纵坐标
+   */
+  hitTest: (clientX: number, clientY: number) => boolean
 }
 
 interface Live2DAssetBundle {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderOpen, Loader, RotateCcw } from "@lucide/vue"
+import { FolderOpen, FolderSymlink, Loader, RotateCcw } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { getLive2DAdapter } from "@app/core/adapters/live2d"
@@ -82,6 +82,34 @@ const pickLive2DDirectory = async () => {
     toast.error(error instanceof Error ? error.message : "选择 Live2D 资源文件夹失败")
   } finally {
     pickingDirectory.value = false
+  }
+}
+
+/** 正在系统文件管理器中打开资源文件夹 */
+const openingFolder = ref(false)
+
+/** 当前 path 字段是否已填写可打开的路径 */
+const canOpenFolder = computed(() => typeof value.value === "string" && value.value.trim().length > 0)
+
+/** 在系统文件管理器中打开当前 Live2D 资源文件夹 */
+const openLive2DFolder = async () => {
+  const root = typeof value.value === "string" ? value.value.trim() : ""
+  if (!root) {
+    toast.error("请先选择或输入 Live2D 资源文件夹路径")
+    return
+  }
+  const adapter = getLive2DAdapter()
+  if (!adapter.supported) {
+    toast.error("当前平台暂不支持打开本地文件夹")
+    return
+  }
+  openingFolder.value = true
+  try {
+    await adapter.openResourceFolder(root)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "打开 Live2D 资源文件夹失败")
+  } finally {
+    openingFolder.value = false
   }
 }
 
@@ -218,7 +246,21 @@ const onSliderChange = (v: number[] | undefined) => {
         >
           <Loader v-if="pickingDirectory" class="size-3.5 animate-spin" />
           <FolderOpen v-else class="size-3.5" />
-          {{ pickingDirectory ? "选择中..." : "选择文件夹" }}
+          {{ pickingDirectory ? "选择中..." : "选择" }}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          class="shrink-0"
+          :disabled="field.disabled || openingFolder || !live2dSupported || !canOpenFolder"
+          :title="
+            !live2dSupported ? '当前平台暂不支持打开本地文件夹' : canOpenFolder ? '在文件管理器中打开当前资源文件夹' : '请先选择或输入资源文件夹路径'
+          "
+          @click="openLive2DFolder"
+        >
+          <Loader v-if="openingFolder" class="size-3.5 animate-spin" />
+          <FolderSymlink v-else class="size-3.5" />
+          {{ openingFolder ? "打开中..." : "打开" }}
         </Button>
         <Button
           variant="outline"

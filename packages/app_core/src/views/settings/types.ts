@@ -79,6 +79,8 @@ export type SettingsSectionConfig = {
   fields?: SettingsFieldConfig[]
   /** 自定义区块内容（如 公告 / 检查更新 / 关于） */
   component?: Component
+  /** 自定义区块是否渲染在通用字段之前（默认在字段之后） */
+  componentFirst?: boolean
   /** 传给自定义组件的 props */
   componentProps?: Record<string, any>
 }

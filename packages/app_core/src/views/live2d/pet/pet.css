@@ -1,0 +1,20 @@
+html.pet-window,
+html.pet-window body,
+html.pet-window #app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+html.pet-window body {
+  min-height: 100vh;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.pet-window #app {
+  text-align: left;
+}

@@ -375,6 +375,35 @@ fn build_remote_model_info(name: String, files: &[String]) -> RemoteLive2DModelI
     }
 }
 
+/// 将角色父级目录的树条目归并为「角色目录名 -> 目录内相对文件路径列表」
+fn collect_role_files(entries: Vec<GithubTreeEntry>) -> HashMap<String, Vec<String>> {
+    let mut model_files: HashMap<String, Vec<String>> = HashMap::new();
+    for entry in entries {
+        let Some(path) = entry.path.as_deref() else {
+            continue;
+        };
+        let (model_name, rest) = match path.split_once('/') {
+            Some((model, rest)) => (model, Some(rest)),
+            None => {
+                if entry.kind.as_deref() != Some("tree") {
+                    continue;
+                }
+                (path, None)
+            }
+        };
+        if validate_model_name(model_name).is_err() {
+            continue;
+        }
+        let files = model_files.entry(model_name.to_string()).or_default();
+        if entry.kind.as_deref() == Some("blob") {
+            if let Some(rest) = rest {
+                files.push(rest.to_string());
+            }
+        }
+    }
+    model_files
+}
+
 fn parse_github_repository_input(input: &str) -> Result<(String, String), String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -831,6 +860,8 @@ pub async fn inspect_remote_live2d_models(
     let entries = roles_tree.tree.unwrap_or_default();
 
     if truncated {
+        // 截断的递归树仍覆盖了大部分角色目录：优先复用已取回的树条目，避免逐个角色目录再发请求
+        let tree_files = collect_role_files(entries);
         let role_entries = fetch_contents(
             &client,
             &source.owner,
@@ -851,6 +882,14 @@ pub async fn inspect_remote_live2d_models(
         roles.dedup();
         let mut models = Vec::with_capacity(roles.len());
         for name in roles {
+            if let Some(files) = tree_files.get(&name) {
+                if !files.is_empty() {
+                    models.push(build_remote_model_info(name, files));
+                    continue;
+                }
+            }
+            // 仅对截断树未覆盖到的角色目录补充一次目录查询，并做短暂间隔避免触发 GitHub 次级限流
+            sleep(Duration::from_millis(150)).await;
             let path = format!("{}/{}", source.roles_path, name);
             let files = match fetch_contents(
                 &client,
@@ -874,30 +913,7 @@ pub async fn inspect_remote_live2d_models(
         return Ok(models);
     }
 
-    let mut model_files: HashMap<String, Vec<String>> = HashMap::new();
-    for entry in entries {
-        let Some(path) = entry.path.as_deref() else {
-            continue;
-        };
-        let (model_name, rest) = match path.split_once('/') {
-            Some((model, rest)) => (model, Some(rest)),
-            None => {
-                if entry.kind.as_deref() != Some("tree") {
-                    continue;
-                }
-                (path, None)
-            }
-        };
-        if validate_model_name(model_name).is_err() {
-            continue;
-        }
-        let files = model_files.entry(model_name.to_string()).or_default();
-        if entry.kind.as_deref() == Some("blob") {
-            if let Some(rest) = rest {
-                files.push(rest.to_string());
-            }
-        }
-    }
+    let model_files = collect_role_files(entries);
     let mut models: Vec<RemoteLive2DModelInfo> = model_files
         .into_iter()
         .map(|(name, files)| build_remote_model_info(name, &files))

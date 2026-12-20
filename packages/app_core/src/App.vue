@@ -11,13 +11,16 @@
 </template>
 
 <script setup lang="ts">
-import { getCurrentInstance } from "vue"
+import { getCurrentInstance, onBeforeUnmount, onMounted } from "vue"
+import { useRouter } from "vue-router"
 
+import { subscribeAppNavigate, subscribeAppSuspended } from "@app/core/adapters/appWindow"
 import AppContextMenu from "@app/core/components/custom/context-menu/AppContextMenu.vue"
 import { initUpdateDialog } from "@app/core/components/custom/updater"
 import AppSidebar from "@app/core/components/sidebar/Index.vue"
 import useSettings from "@app/core/hooks/useSettings"
-import { ensureDefaultLive2DResourcePath } from "@app/core/utils/live2dSettings"
+import { autoStartLive2DPet, ensureDefaultLive2DResourcePath } from "@app/core/utils/live2dSettings"
+import { setWindowSuspended } from "@app/core/utils/windowActivity"
 import Live2DDownloadOverlay from "@app/core/views/live2d/components/Live2DDownloadOverlay.vue"
 import { Toaster } from "@shadcn/ui/sonner"
 
@@ -25,8 +28,33 @@ import { Toaster } from "@shadcn/ui/sonner"
 useSettings().applyStartupSettings()
 // Live2D 未配置资源目录时，默认使用程序设置目录下的 live2d 子文件夹
 ensureDefaultLive2DResourcePath()
+// 开启“桌宠随程序启动”时自动打开默认桌宠
+void autoStartLive2DPet()
 // 载入更新弹窗组件并及进行一次更新
 initUpdateDialog(getCurrentInstance()?.appContext)
+
+const router = useRouter()
+let unlistenNavigate: (() => void) | null = null
+let unlistenSuspended: (() => void) | null = null
+
+// 托盘菜单跳转与主窗口挂起（隐藏到托盘 / 最小化时释放渲染性能）
+onMounted(async () => {
+  try {
+    unlistenNavigate = await subscribeAppNavigate((path) => {
+      void router.push(path)
+    })
+    unlistenSuspended = await subscribeAppSuspended((suspended) => setWindowSuspended(suspended))
+  } catch (error) {
+    console.warn("初始化主窗口托盘事件订阅失败", error)
+  }
+})
+
+onBeforeUnmount(() => {
+  unlistenNavigate?.()
+  unlistenNavigate = null
+  unlistenSuspended?.()
+  unlistenSuspended = null
+})
 </script>
 
 <style scoped>

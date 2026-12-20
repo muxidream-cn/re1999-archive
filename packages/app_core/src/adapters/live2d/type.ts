@@ -113,12 +113,41 @@ export interface Live2DDownloadEventHandlers {
   onRemoved: (event: Live2DDownloadRemovedEvent) => void
 }
 
+/** 桌宠窗口持久化配置（存放于模型目录 pet.json） */
+export interface Live2DPetConfig {
+  x: number
+  y: number
+  width: number
+  height: number
+  /** 窗口缩放比例（1 为默认尺寸） */
+  scale: number
+  /** 锁定后不可拖动与点击模型 */
+  locked: boolean
+}
+
+/** 桌宠会话状态（主窗口与桌宠窗口共享） */
+export interface Live2DPetSession {
+  root: string
+  modelPath: string
+  alwaysOnTop: boolean
+  /** 窗口缩放比例（1 为默认尺寸） */
+  scale: number
+  /** 锁定后不可拖动与点击模型 */
+  locked: boolean
+  /** 是否开启鼠标穿透 */
+  clickThrough: boolean
+  /** 是否开启鼠标追踪（视线与头部跟随鼠标移动） */
+  mouseFollow: boolean
+}
+
 /** Live2D 资源适配器：隔离各端目录选择、模型读取与后台下载差异 */
 export interface Live2DResourceAdapter {
   /** 当前端是否支持选择并读取本地 Live2D 资源目录 */
   supported: boolean
   /** 当前端是否支持从远程仓库下载模型资源 */
   canDownloadRemote: boolean
+  /** 当前端是否支持将 Live2D 模型设为桌面宠物窗口 */
+  canUseDesktopPet: boolean
   /**
    * 选择 Live2D 资源根目录
    * @returns 所选目录绝对路径；用户取消时返回 null
@@ -134,6 +163,17 @@ export interface Live2DResourceAdapter {
    * @param root 资源根目录
    */
   listModels: (root: string) => Promise<string[]>
+  /**
+   * 删除资源根目录下已下载的 Live2D 模型目录
+   * @param root 资源根目录
+   * @param modelPath 模型相对目录标识
+   */
+  deleteModel: (root: string, modelPath: string) => Promise<void>
+  /**
+   * 在系统文件管理器中打开 Live2D 资源根目录
+   * @param root 资源根目录
+   */
+  openResourceFolder: (root: string) => Promise<void>
   /**
    * 读取资源根目录下的相对路径文件
    * @param root 资源根目录
@@ -203,4 +243,65 @@ export interface Live2DResourceAdapter {
    * @returns 取消订阅函数
    */
   subscribeDownloadEvents: (handlers: Live2DDownloadEventHandlers) => Promise<() => void>
+  /**
+   * 打开桌宠窗口；已打开时切换模型并聚焦
+   * @param root 资源根目录
+   * @param modelPath 模型相对目录
+   */
+  openDesktopPet: (root: string, modelPath: string) => Promise<Live2DPetSession>
+  /**
+   * 读取当前桌宠会话
+   * @returns 未打开桌宠时返回 null
+   */
+  getDesktopPetSession: () => Promise<Live2DPetSession | null>
+  /** 关闭桌宠窗口 */
+  closeDesktopPet: () => Promise<void>
+  /**
+   * 设置桌宠窗口是否始终置顶
+   * @param alwaysOnTop 是否置顶
+   */
+  setDesktopPetAlwaysOnTop: (alwaysOnTop: boolean) => Promise<void>
+  /**
+   * 设置桌宠窗口缩放比例
+   * @param scale 缩放比例（1 为默认尺寸）
+   */
+  setDesktopPetScale: (scale: number) => Promise<void>
+  /**
+   * 设置桌宠锁定状态（锁定后不可拖动与点击）
+   * @param locked 是否锁定
+   */
+  setDesktopPetLocked: (locked: boolean) => Promise<void>
+  /**
+   * 设置桌宠鼠标穿透
+   * @param clickThrough 是否开启穿透
+   */
+  setDesktopPetClickThrough: (clickThrough: boolean) => Promise<void>
+  /**
+   * 按模型透明区域动态切换桌宠窗口穿透
+   * @param passthrough 是否让鼠标事件穿透到下层窗口（不修改手动穿透开关）
+   */
+  setDesktopPetPassthrough: (passthrough: boolean) => Promise<void>
+  /**
+   * 获取鼠标相对当前窗口内容区的归一化坐标
+   * @returns 坐标范围 0..1；鼠标在窗口外或平台不支持时返回 null
+   */
+  getCursorWindowRelativePosition: () => Promise<{ x: number; y: number } | null>
+  /**
+   * 设置桌宠鼠标追踪开关
+   * @param mouseFollow 是否开启鼠标追踪
+   */
+  setDesktopPetMouseFollow: (mouseFollow: boolean) => Promise<void>
+  /**
+   * 读取全局鼠标位置（用于鼠标远离桌宠窗口后的持续追踪）
+   * @returns 鼠标在屏幕中的逻辑像素坐标；当前平台不支持时返回 null
+   */
+  getScreenCursorPosition: () => Promise<{ x: number; y: number } | null>
+  /**
+   * 订阅桌宠会话变更事件
+   * @param handler 会话变更回调；桌宠关闭时收到 null
+   * @returns 取消订阅函数
+   */
+  subscribeDesktopPetSession: (handler: (session: Live2DPetSession | null) => void) => Promise<() => void>
+  /** 开始拖动桌宠窗口 */
+  startDesktopPetDrag: () => Promise<void>
 }

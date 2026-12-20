@@ -43,6 +43,13 @@ export const settingsSections: SettingsSectionConfig[] = [
         }),
       },
       {
+        ...defineSettingsField("general.closeBehavior", {
+          type: "select",
+          options: settingMeta("general.closeBehavior").options,
+          disabled: isWeb.value,
+        }),
+      },
+      {
         key: "general.changeBackground",
         type: "action",
         label: "切换背景图",
@@ -104,7 +111,9 @@ export const settingsSections: SettingsSectionConfig[] = [
         }),
       },
     ],
+    // GitHub 下载源等桌宠设置排在资源文件夹字段之前
     component: Live2DSettingsSources,
+    componentFirst: true,
   },
   /* 单独设置页面 */
   {

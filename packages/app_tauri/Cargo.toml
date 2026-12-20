@@ -23,7 +23,7 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 # 不开启 devtools feature：Tauri 2 在 debug 构建默认启用 devtools，
 # release 构建不带该 feature 才能真正把调试面板从产物中移除
-tauri = { version = "2.11.3", features = [] }
+tauri = { version = "2.11.3", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-http = "2"
 tauri-plugin-pinia = "4"

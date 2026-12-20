@@ -1,8 +1,12 @@
 #[cfg(target_os = "android")]
 mod android_apk;
+#[cfg(target_os = "windows")]
+mod app_tray;
 mod downloads;
 mod live2d;
 mod live2d_download;
+#[cfg(target_os = "windows")]
+mod live2d_pet;
 mod live2d_remote;
 
 // Manager 提供 get_webview_window，只在桌面端与 debug 构建的分支里用到；
@@ -16,7 +20,7 @@ use tauri::Manager;
 /// `ICoreWebView2Settings::SetAreDefaultContextMenusEnabled` 处理。
 /// 关闭后右键菜单由前端 `AppContextMenu` 接管渲染。
 #[cfg(target_os = "windows")]
-fn disable_native_context_menu(window: &tauri::WebviewWindow) {
+pub(crate) fn disable_native_context_menu(window: &tauri::WebviewWindow) {
     let result = window.with_webview(|webview| unsafe {
         let controller = webview.controller();
         // Settings 挂在 ICoreWebView2 上，Controller 只是宿主，需要先取 CoreWebView2
@@ -53,7 +57,17 @@ pub fn run() {
     #[cfg(desktop)]
     {
         builder = builder
-            .plugin(tauri_plugin_window_state::Builder::default().build())
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    // 不持久化可见性：隐藏到托盘后退出不会导致下次启动窗口不可见，启动时由 setup 显式显示
+                    .with_state_flags(
+                        tauri_plugin_window_state::StateFlags::all()
+                            & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                    )
+                    // 桌宠窗口位置由模型目录 pet.json 管理，跳过 window-state 保存与恢复
+                    .with_denylist(&["live2d-pet"])
+                    .build(),
+            )
             .plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder = builder
@@ -68,6 +82,10 @@ pub fn run() {
         .plugin(tauri_plugin_persisted_scope::init());
 
     let builder = builder.manage(live2d_download::Live2DDownloadManager::new());
+    #[cfg(target_os = "windows")]
+    let builder = builder.manage(live2d_pet::Live2DPetManager::new());
+    #[cfg(target_os = "windows")]
+    let builder = builder.manage(app_tray::AppShellState::default());
 
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -75,6 +93,8 @@ pub fn run() {
         android_apk::download_android_apk,
         live2d::list_live2d_models,
         live2d::read_live2d_file,
+        live2d::open_live2d_resource_folder,
+        live2d::delete_live2d_model,
         live2d::get_live2d_default_resource_path,
         live2d_remote::resolve_github_repository,
         live2d_remote::list_github_branches,
@@ -88,11 +108,44 @@ pub fn run() {
         live2d_download::cancel_live2d_download_job
     ]);
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         downloads::save_remote_files,
         live2d::list_live2d_models,
         live2d::read_live2d_file,
+        live2d::open_live2d_resource_folder,
+        live2d::delete_live2d_model,
+        live2d::get_live2d_default_resource_path,
+        live2d_remote::resolve_github_repository,
+        live2d_remote::list_github_branches,
+        live2d_remote::list_github_directories,
+        live2d_remote::list_remote_live2d_models,
+        live2d_remote::inspect_remote_live2d_models,
+        live2d_download::start_live2d_download_job,
+        live2d_download::list_live2d_download_jobs,
+        live2d_download::get_live2d_download_job,
+        live2d_download::resume_live2d_download_job,
+        live2d_download::cancel_live2d_download_job,
+        live2d_pet::open_live2d_pet,
+        live2d_pet::get_live2d_pet_session,
+        live2d_pet::set_live2d_pet_always_on_top,
+        live2d_pet::set_live2d_pet_click_through,
+        live2d_pet::set_live2d_pet_locked,
+        live2d_pet::set_live2d_pet_scale,
+        live2d_pet::set_live2d_pet_passthrough,
+        live2d_pet::set_live2d_pet_mouse_follow,
+        live2d_pet::close_live2d_pet,
+        app_tray::set_app_close_behavior,
+        app_tray::set_live2d_resource_root
+    ]);
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        downloads::save_remote_files,
+        live2d::list_live2d_models,
+        live2d::read_live2d_file,
+        live2d::open_live2d_resource_folder,
+        live2d::delete_live2d_model,
         live2d::get_live2d_default_resource_path,
         live2d_remote::resolve_github_repository,
         live2d_remote::list_github_branches,
@@ -113,6 +166,18 @@ pub fn run() {
             if let Some(window) = _app.get_webview_window("main") {
                 disable_native_context_menu(&window);
             }
+
+            // 主窗口配置为启动隐藏，且 window-state 不再持久化可见性，这里显式显示
+            #[cfg(desktop)]
+            if let Some(window) = _app.get_webview_window("main") {
+                if let Err(error) = window.show() {
+                    log::warn!("显示主窗口失败：{error}");
+                }
+            }
+
+            // 托盘菜单、关闭行为与主窗口挂起管理
+            #[cfg(target_os = "windows")]
+            app_tray::setup(_app.handle());
 
             // 仅 debug 构建打开调试面板；release 不需要控制台。
             // open_devtools 的门控是 any(debug_assertions, feature = "devtools")，

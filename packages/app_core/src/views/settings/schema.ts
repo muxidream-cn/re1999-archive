@@ -1,3 +1,4 @@
+import { setAppCloseBehavior, setLive2DResourceRoot } from "@app/core/adapters/appWindow"
 import { ThemeMode } from "@app/core/types/system"
 import { DEFAULT_CONTAINER_COLOR, MIN_COMPONENT_OPACITY, applyComponentOpacity, applyContainerColor } from "@app/core/utils/theme"
 
@@ -58,6 +59,11 @@ const SIMPLE_MENU_OPTIONS = [
   { label: "3", value: "3" },
 ] as const
 
+const CLOSE_BEHAVIOR_OPTIONS = [
+  { label: "最小化到托盘", value: "minimize" },
+  { label: "直接退出", value: "exit" },
+] as const
+
 /**
  * 主题模式仅接受三个枚举值，脏值回落到夜间模式
  * @param value 待校验的主题模式
@@ -82,6 +88,18 @@ export const SETTINGS = {
     storage: "local",
     apply: "live",
     normalize: (value: string) => normalizeTheme(value),
+  },
+  "general.closeBehavior": {
+    label: "关闭主窗口时",
+    description: "选择最小化到系统托盘（可从右下角托盘图标恢复）或直接退出应用",
+    valueType: "string",
+    default: "minimize",
+    options: CLOSE_BEHAVIOR_OPTIONS,
+    storage: "local",
+    apply: "live",
+    applyOnStartup: true,
+    normalize: (value: string) => (value === "exit" ? "exit" : "minimize"),
+    applyValue: (value: string) => setAppCloseBehavior(value === "exit" ? "exit" : "minimize"),
   },
   "general.backgroundImage": {
     label: "背景图",
@@ -182,7 +200,34 @@ export const SETTINGS = {
     default: "",
     storage: "local",
     apply: "live",
+    applyOnStartup: true,
     normalize: (value: string) => String(value ?? "").trim(),
+    applyValue: (value: string) => setLive2DResourceRoot(String(value ?? "").trim()),
+  },
+  "live2d.defaultPetModel": {
+    label: "默认桌宠模型",
+    description: "在本地已安装的模型中选择默认桌宠；Live2D 页面首次加载时也会优先选中该模型，开启“桌宠随程序启动”后启动时自动打开",
+    valueType: "string",
+    default: "",
+    storage: "local",
+    apply: "live",
+    normalize: (value: string) => String(value ?? "").trim(),
+  },
+  "live2d.petMode": {
+    label: "桌宠模式",
+    description: "桌宠功能总开关，开启后才能使用桌宠相关设置（含随程序启动自动打开默认桌宠）",
+    valueType: "boolean",
+    default: false,
+    storage: "local",
+    apply: "live",
+  },
+  "live2d.petAutoStart": {
+    label: "桌宠随程序启动",
+    description: "开启后在桌宠模式开启的前提下，应用启动时自动打开默认桌宠模型（需已配置资源文件夹且该模型已安装）",
+    valueType: "boolean",
+    default: false,
+    storage: "local",
+    apply: "live",
   },
 } as const satisfies Record<string, SettingItem>
 
