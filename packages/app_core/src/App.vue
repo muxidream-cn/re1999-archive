@@ -20,6 +20,7 @@ import { initUpdateDialog } from "@app/core/components/custom/updater"
 import AppSidebar from "@app/core/components/sidebar/Index.vue"
 import useSettings from "@app/core/hooks/useSettings"
 import { autoStartLive2DPet, ensureDefaultLive2DResourcePath } from "@app/core/utils/live2dSettings"
+import { ensureDefaultRecognitionResourcePath } from "@app/core/utils/recognitionSettings"
 import { setWindowSuspended } from "@app/core/utils/windowActivity"
 import Live2DDownloadOverlay from "@app/core/views/live2d/components/Live2DDownloadOverlay.vue"
 import { Toaster } from "@shadcn/ui/sonner"
@@ -28,6 +29,8 @@ import { Toaster } from "@shadcn/ui/sonner"
 useSettings().applyStartupSettings()
 // Live2D 未配置资源目录时，默认使用程序设置目录下的 live2d 子文件夹
 ensureDefaultLive2DResourcePath()
+// 角色识别未配置资源目录时，补全程序本地数据目录下的 recognition 默认路径
+void ensureDefaultRecognitionResourcePath()
 // 开启“桌宠随程序启动”时自动打开默认桌宠
 void autoStartLive2DPet()
 // 载入更新弹窗组件并及进行一次更新

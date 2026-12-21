@@ -77,6 +77,10 @@ const data = {
           url: "/wallpaper/live2d",
         },
         {
+          title: "角色识别",
+          url: "/wallpaper/recognition",
+        },
+        {
           title: "版本管理",
           disabled: true,
           url: "#",

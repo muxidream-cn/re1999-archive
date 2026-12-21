@@ -1,0 +1,192 @@
+//! Windows 本地角色识别模块入口与 Tauri 命令。
+//!
+//! 模块划分：
+//! - `config`：推理口径、目录常量与清单地址
+//! - `types`：命令返回、事件与模型包清单类型
+//! - `detect` / `ccip` / `knn` / `engine`：不依赖 Tauri 的推理核心（后续 Android 可复用）
+//! - `storage`：`current/` 与 `{version}/` 目录布局、完整性校验、对比复用、切换与清理
+//! - `releases`：GitHub Releases 版本列表与本地缓存
+//! - `model_store`：安装状态机、下载、进度事件、版本切换/删除与资源目录管理
+
+mod ccip;
+mod config;
+mod detect;
+mod engine;
+mod knn;
+mod model_store;
+mod releases;
+#[cfg(test)]
+mod tests;
+mod storage;
+mod types;
+
+pub use model_store::RecognitionManager;
+
+use std::path::PathBuf;
+
+use tauri::{AppHandle, Manager as _, State};
+
+use crate::recognition::config::{DEFAULT_TOP_K, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES};
+use crate::recognition::types::{
+    RecognitionModelStatus, RecognitionResult, RecognitionVersionList,
+};
+
+/// 校验前端传入的本地图片路径（来自文件选择框或拖放事件）
+fn validate_image_path(path: &str) -> Result<PathBuf, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("图片路径为空".to_string());
+    }
+    let path_buf = PathBuf::from(trimmed);
+    let metadata = std::fs::metadata(&path_buf)
+        .map_err(|e| format!("无法访问图片文件：{e}"))?;
+    if !metadata.is_file() {
+        return Err("所选路径不是文件".to_string());
+    }
+    if metadata.len() == 0 {
+        return Err("图片文件为空".to_string());
+    }
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err(format!(
+            "图片文件过大（上限 {} MB）",
+            MAX_IMAGE_BYTES / 1024 / 1024
+        ));
+    }
+    let extension = path_buf
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(format!(
+            "不支持的图片格式：.{}（支持 png / jpg / jpeg / webp / bmp / gif）",
+            if extension.is_empty() { "未知" } else { &extension }
+        ));
+    }
+    Ok(path_buf)
+}
+
+/// 查询模型资源状态
+#[tauri::command]
+pub fn get_recognition_model_status(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+) -> RecognitionModelStatus {
+    manager.status(&app)
+}
+
+/// 首次使用：从配置地址下载模型资源（只请求一次最新清单）
+#[tauri::command]
+pub async fn install_recognition_models(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+) -> Result<RecognitionModelStatus, String> {
+    model_store::install_from_remote(app, manager.inner()).await
+}
+
+/// 列出可用的模型版本（GitHub Releases + 本地安装状态，带缓存）
+#[tauri::command]
+pub async fn list_recognition_versions(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+    refresh: Option<bool>,
+) -> Result<RecognitionVersionList, String> {
+    model_store::list_versions(&app, manager.inner(), refresh.unwrap_or(false)).await
+}
+
+/// 切换或更新到指定模型版本
+#[tauri::command]
+pub async fn apply_recognition_version(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+    version: String,
+) -> Result<RecognitionModelStatus, String> {
+    model_store::apply_version(app, manager.inner(), &version).await
+}
+
+/// 删除本地非当前版本模型目录
+#[tauri::command]
+pub async fn remove_recognition_version(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+    version: String,
+) -> Result<RecognitionModelStatus, String> {
+    model_store::remove_version(&app, manager.inner(), &version).await
+}
+
+/// 取消进行中的模型下载/切换
+#[tauri::command]
+pub fn cancel_recognition_model_install(
+    manager: State<'_, RecognitionManager>,
+) -> Result<(), String> {
+    manager.request_cancel();
+    Ok(())
+}
+
+/// 删除已安装的模型资源（清空 current、全部版本目录与暂存目录）
+#[tauri::command]
+pub async fn remove_recognition_models(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+) -> Result<RecognitionModelStatus, String> {
+    model_store::remove_models(&app, manager.inner()).await
+}
+
+/// 获取角色识别默认资源目录（`app_local_data_dir()/recognition`，不存在时创建）
+#[tauri::command]
+pub fn get_recognition_default_resource_path(app: AppHandle) -> Result<String, String> {
+    let root = model_store::default_resource_root(&app)?;
+    Ok(root.to_string_lossy().into_owned())
+}
+
+/// 切换角色识别资源根目录（空值回退默认路径）
+#[tauri::command]
+pub fn set_recognition_resource_root(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+    root: String,
+) -> Result<(), String> {
+    model_store::set_resource_root(&app, manager.inner(), &root)
+}
+
+/// 在系统文件管理器中打开角色识别资源文件夹
+#[tauri::command]
+pub fn open_recognition_resource_folder(app: AppHandle, root: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let root = root.trim();
+    if root.is_empty() {
+        return Err("请先在设置中配置角色识别资源文件夹路径".into());
+    }
+    let root_path = std::path::Path::new(root);
+    if !root_path.is_dir() {
+        return Err(format!("角色识别资源目录不存在或不是文件夹：{root}"));
+    }
+    let canonical_root = std::fs::canonicalize(root_path)
+        .map_err(|error| format!("解析角色识别资源目录失败：{error}"))?;
+    app.opener()
+        .open_path(canonical_root.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|error| format!("打开角色识别资源文件夹失败：{error}"))
+}
+
+/// 识别本地图片：返回头部框、每个头的 Top-K 候选与整图兜底候选
+#[tauri::command]
+pub async fn recognize_local_image(
+    app: AppHandle,
+    path: String,
+    top_k: Option<usize>,
+) -> Result<RecognitionResult, String> {
+    let image_path = validate_image_path(&path)?;
+    let top_k = top_k.unwrap_or(DEFAULT_TOP_K).clamp(1, 20);
+    let app_handle = app.clone();
+    // 推理为 CPU 密集操作，放到阻塞线程池并在引擎互斥锁上串行执行
+    tokio::task::spawn_blocking(move || {
+        let manager = app_handle.state::<RecognitionManager>();
+        let engine = manager.engine(&app_handle)?;
+        let mut engine_guard = engine
+            .lock()
+            .map_err(|_| "识别引擎状态异常，请重试".to_string())?;
+        engine_guard.recognize_file(&image_path, top_k)
+    })
+    .await
+    .map_err(|e| format!("识别任务异常：{e}"))?
+}

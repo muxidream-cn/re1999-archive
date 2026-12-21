@@ -3,10 +3,12 @@ import { FolderOpen, FolderSymlink, Loader, RotateCcw } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { getLive2DAdapter } from "@app/core/adapters/live2d"
+import { getRecognitionAdapter } from "@app/core/adapters/recognition"
 import { getUpdater } from "@app/core/adapters/updater"
 import useDevice from "@app/core/hooks/useDevice"
 import useSettings from "@app/core/hooks/useSettings"
 import { resetLive2DResourcePath } from "@app/core/utils/live2dSettings"
+import { resetRecognitionResourcePath } from "@app/core/utils/recognitionSettings"
 import { settingMeta, type SettingApplyMode, type SettingKey } from "@app/core/views/settings/schema"
 import { applyFieldChange, type SettingsFieldConfig } from "@app/core/views/settings/types"
 import { Button } from "@shadcn/ui/button"
@@ -53,21 +55,40 @@ const applyHint = computed(() => {
 /** 重启能力只在桌面端可用（安卓由系统安装器接管，web 端没有该能力） */
 const canRestart = computed(() => applyMode.value === "restart" && isTauri.value && isDesktop.value)
 
-/** 当前平台是否支持选择本地 Live2D 资源文件夹 */
-const live2dSupported = computed(() => getLive2DAdapter().supported)
+/** path 控件对应模块：角色识别或 Live2D（默认 Live2D，保持原有行为） */
+const pathTarget = computed<"live2d" | "recognition">(() => (props.field.type === "path" ? (props.field.target ?? "live2d") : "live2d"))
+
+/** path 控件的模块文案 */
+const pathText = computed(() => {
+  const label = pathTarget.value === "recognition" ? "角色识别资源文件夹" : "Live2D 资源文件夹"
+  return {
+    label,
+    pickSuccess: `已选择${label}`,
+    pickFailed: `选择${label}失败`,
+    openEmpty: `请先选择或输入${label}路径`,
+    openFailed: `打开${label}失败`,
+    resetUnsupported: pathTarget.value === "recognition" ? "当前平台暂不支持默认角色识别资源文件夹" : "当前平台暂不支持默认 Live2D 存储路径",
+  }
+})
+
+/** 当前 path 字段对应的适配器（Live2D 与角色识别共享路径选择/打开/默认路径能力） */
+const pathAdapter = computed(() => (pathTarget.value === "recognition" ? getRecognitionAdapter() : getLive2DAdapter()))
+
+/** 当前平台是否支持选择本地资源文件夹 */
+const pathSupported = computed(() => pathAdapter.value.supported)
 
 /** 正在打开文件夹选择器 */
 const pickingDirectory = ref(false)
 
 /** path 字段在不支持选择文件夹的平台上的提示 */
 const fieldHint = computed(() => {
-  if (props.field.type !== "path" || live2dSupported.value) return ""
+  if (props.field.type !== "path" || pathSupported.value) return ""
   return "当前平台暂不支持选择本地文件夹"
 })
 
-/** 选择本地 Live2D 资源文件夹并写回设置 */
-const pickLive2DDirectory = async () => {
-  const adapter = getLive2DAdapter()
+/** 选择本地资源文件夹并写回设置 */
+const pickResourceDirectory = async () => {
+  const adapter = pathAdapter.value
   if (!adapter.supported) {
     toast.error("当前平台暂不支持选择本地文件夹")
     return
@@ -77,9 +98,9 @@ const pickLive2DDirectory = async () => {
     const directory = await adapter.pickDirectory()
     if (!directory) return
     value.value = directory
-    toast.success("已选择 Live2D 资源文件夹")
+    toast.success(pathText.value.pickSuccess)
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : "选择 Live2D 资源文件夹失败")
+    toast.error(error instanceof Error ? error.message : pathText.value.pickFailed)
   } finally {
     pickingDirectory.value = false
   }
@@ -91,14 +112,14 @@ const openingFolder = ref(false)
 /** 当前 path 字段是否已填写可打开的路径 */
 const canOpenFolder = computed(() => typeof value.value === "string" && value.value.trim().length > 0)
 
-/** 在系统文件管理器中打开当前 Live2D 资源文件夹 */
-const openLive2DFolder = async () => {
+/** 在系统文件管理器中打开当前资源文件夹 */
+const openResourceFolder = async () => {
   const root = typeof value.value === "string" ? value.value.trim() : ""
   if (!root) {
-    toast.error("请先选择或输入 Live2D 资源文件夹路径")
+    toast.error(pathText.value.openEmpty)
     return
   }
-  const adapter = getLive2DAdapter()
+  const adapter = pathAdapter.value
   if (!adapter.supported) {
     toast.error("当前平台暂不支持打开本地文件夹")
     return
@@ -107,7 +128,7 @@ const openLive2DFolder = async () => {
   try {
     await adapter.openResourceFolder(root)
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : "打开 Live2D 资源文件夹失败")
+    toast.error(error instanceof Error ? error.message : pathText.value.openFailed)
   } finally {
     openingFolder.value = false
   }
@@ -116,11 +137,11 @@ const openLive2DFolder = async () => {
 /** 正在重置为默认路径 */
 const resettingPath = ref(false)
 
-/** 将本地 Live2D 资源路径重置为程序默认存储目录并写回设置 */
-const resetLive2DPath = async () => {
+/** 将资源路径重置为程序默认存储目录并写回设置 */
+const resetResourcePath = async () => {
   resettingPath.value = true
   try {
-    const path = await resetLive2DResourcePath()
+    const path = pathTarget.value === "recognition" ? await resetRecognitionResourcePath() : await resetLive2DResourcePath()
     applyFieldChange(props.field, path)
     toast.success("已重置为默认存储路径")
   } catch (error) {
@@ -199,7 +220,7 @@ const onSliderChange = (v: number[] | undefined) => {
       <Label class="text-sm" :title="field.description">{{ field.label }}</Label>
       <p
         v-if="field.type === 'path'"
-        class="text-muted-foreground max-w-[60vw] font-mono text-xs break-all"
+        class="text-muted-foreground max-w-[60vw] cursor-text font-mono text-xs break-all select-text"
         :title="typeof value === 'string' ? value : undefined"
       >
         <span>当前路径：</span>{{ typeof value === "string" && value ? value : "未设置" }}
@@ -240,9 +261,9 @@ const onSliderChange = (v: number[] | undefined) => {
           variant="outline"
           size="sm"
           class="shrink-0"
-          :disabled="field.disabled || pickingDirectory || !live2dSupported"
-          :title="!live2dSupported ? '当前平台暂不支持选择本地文件夹' : '选择文件夹'"
-          @click="pickLive2DDirectory"
+          :disabled="field.disabled || pickingDirectory || !pathSupported"
+          :title="!pathSupported ? '当前平台暂不支持选择本地文件夹' : '选择文件夹'"
+          @click="pickResourceDirectory"
         >
           <Loader v-if="pickingDirectory" class="size-3.5 animate-spin" />
           <FolderOpen v-else class="size-3.5" />
@@ -252,11 +273,11 @@ const onSliderChange = (v: number[] | undefined) => {
           variant="outline"
           size="sm"
           class="shrink-0"
-          :disabled="field.disabled || openingFolder || !live2dSupported || !canOpenFolder"
+          :disabled="field.disabled || openingFolder || !pathSupported || !canOpenFolder"
           :title="
-            !live2dSupported ? '当前平台暂不支持打开本地文件夹' : canOpenFolder ? '在文件管理器中打开当前资源文件夹' : '请先选择或输入资源文件夹路径'
+            !pathSupported ? '当前平台暂不支持打开本地文件夹' : canOpenFolder ? '在文件管理器中打开当前资源文件夹' : '请先选择或输入资源文件夹路径'
           "
-          @click="openLive2DFolder"
+          @click="openResourceFolder"
         >
           <Loader v-if="openingFolder" class="size-3.5 animate-spin" />
           <FolderSymlink v-else class="size-3.5" />
@@ -266,9 +287,9 @@ const onSliderChange = (v: number[] | undefined) => {
           variant="outline"
           size="sm"
           class="shrink-0"
-          :disabled="field.disabled || resettingPath || !live2dSupported"
-          :title="!live2dSupported ? '当前平台暂不支持默认 Live2D 存储路径' : '恢复为程序默认存储路径'"
-          @click="resetLive2DPath"
+          :disabled="field.disabled || resettingPath || !pathSupported"
+          :title="!pathSupported ? pathText.resetUnsupported : '恢复为程序默认存储路径'"
+          @click="resetResourcePath"
         >
           <Loader v-if="resettingPath" class="size-3.5 animate-spin" />
           <RotateCcw v-else class="size-3.5" />

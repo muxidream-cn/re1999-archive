@@ -54,6 +54,15 @@ export const routes: RouteRecordRaw[] = [
           label: "Live2D",
         },
       },
+      {
+        name: "recognition", //角色识别测试
+        path: "recognition",
+        component: () => import("@app/core/views/recognition/Index.vue"),
+        meta: {
+          title: "角色识别",
+          label: "角色识别",
+        },
+      },
     ],
   },
   {

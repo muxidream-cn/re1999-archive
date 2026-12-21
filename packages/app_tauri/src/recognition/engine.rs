@@ -1,0 +1,223 @@
+//! 推理引擎：把头部检测、裁剪、CCIP 编码与 kNN 判断串成一次完整识别。
+//!
+//! 与 `re1999-clf` 的 `RecognitionService.predict_image` 保持同一口径：
+//! - 头部按面积降序编号
+//! - 每个头外扩裁剪后编码，取 Top-K 候选
+//! - 整图兜底：无头 → 整图 `whole_image`；单头 → 最大头外扩图 `head_crop`；
+//!   多头 → 最大头外扩图 `multi_person`，整图候选单独返回
+//!
+//! 本模块不依赖 Tauri API，便于后续 Android 原生推理复用。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use image::ImageReader;
+use ort::environment::Environment;
+use ort::session::Session;
+
+use crate::recognition::ccip::CcipEncoder;
+use crate::recognition::config::{
+    round_dp, CCIP_MODEL_PATH, DEFAULT_THRESHOLD, EMBEDDINGS_PATH, HEAD_DEFAULT_IMGSZ,
+    HEAD_MODEL_PATH, LABELS_PATH, MANIFEST_FILE_NAME, ORT_INTRA_THREADS,
+};
+use crate::recognition::detect::{detect_heads, expand_crop};
+use crate::recognition::knn::KnnIndex;
+use crate::recognition::types::{ModelManifest, RecognitionHead, RecognitionResult};
+
+/// 推理引擎（进程内单例，模型常驻内存）
+pub struct RecognitionEngine {
+    /// 持有 ONNX Runtime 环境，保证会话存活期间环境不被回收
+    _env: Environment,
+    head_session: Session,
+    head_imgsz: (u32, u32),
+    ccip: CcipEncoder,
+    knn: KnnIndex,
+    threshold: f32,
+}
+
+impl RecognitionEngine {
+    /// 从已安装的模型版本目录加载全部模型
+    pub fn load(model_dir: &Path) -> Result<Self, String> {
+        let started = Instant::now();
+        let manifest_path = model_dir.join(MANIFEST_FILE_NAME);
+        let manifest_raw = fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("读取模型包清单 {} 失败：{e}", manifest_path.display()))?;
+        let manifest: ModelManifest =
+            serde_json::from_str(&manifest_raw).map_err(|e| format!("解析模型包清单失败：{e}"))?;
+
+        let find_file = |expected: &str| -> Result<PathBuf, String> {
+            if manifest.files.iter().any(|file| file.path == expected) {
+                Ok(model_dir.join(expected))
+            } else {
+                Err(format!("模型包缺少必要文件：{expected}"))
+            }
+        };
+        let head_path = find_file(HEAD_MODEL_PATH)?;
+        let ccip_path = find_file(CCIP_MODEL_PATH)?;
+        let embeddings_path = find_file(EMBEDDINGS_PATH)?;
+        let labels_path = find_file(LABELS_PATH)?;
+
+        for path in [&head_path, &ccip_path, &embeddings_path, &labels_path] {
+            if !path.is_file() {
+                return Err(format!("模型文件缺失：{}", path.display()));
+            }
+        }
+
+        let meta = manifest.model.clone();
+        let threshold = if meta.threshold > 0.0 {
+            meta.threshold
+        } else {
+            DEFAULT_THRESHOLD
+        };
+
+        let env = ort::init()
+            .with_name("re1999-recognition")
+            .with_telemetry(false)
+            .build()
+            .map_err(|e| format!("初始化 ONNX Runtime 环境失败：{e}"))?;
+        let head_session = build_session(&env, &head_path)?;
+        let head_imgsz = head_session
+            .metadata()
+            .ok()
+            .and_then(|metadata| metadata.custom("imgsz"))
+            .and_then(|raw| parse_imgsz(&raw))
+            .unwrap_or(HEAD_DEFAULT_IMGSZ);
+        let ccip_session = build_session(&env, &ccip_path)?;
+        let knn = KnnIndex::load(&embeddings_path, &labels_path, &meta)?;
+
+        log::info!(
+            "[recognition] 引擎加载完成（{:.2}s）：向量={} 角色={} 阈值={} 头检测输入={}x{}",
+            started.elapsed().as_secs_f32(),
+            knn.n_vectors(),
+            knn.n_roles(),
+            threshold,
+            head_imgsz.0,
+            head_imgsz.1
+        );
+        Ok(Self {
+            _env: env,
+            head_session,
+            head_imgsz,
+            ccip: CcipEncoder::new(ccip_session),
+            knn,
+            threshold,
+        })
+    }
+
+    /// 识别本地图片文件
+    pub fn recognize_file(&mut self, image_path: &Path, top_k: usize) -> Result<RecognitionResult, String> {
+        let started = Instant::now();
+        let reader = ImageReader::open(image_path)
+            .map_err(|e| format!("无法读取图片 {}：{e}", image_path.display()))?
+            .with_guessed_format()
+            .map_err(|e| format!("无法识别图片格式：{e}"))?;
+        let decoded = reader.decode().map_err(|e| format!("图片解码失败：{e}"))?;
+        // 对应 PIL Image.convert("RGB")：RGBA 等直接丢弃 alpha 通道
+        let image = decoded.to_rgb8();
+        if image.width() == 0 || image.height() == 0 {
+            return Err("图片尺寸无效".to_string());
+        }
+        let top_k = top_k.max(1);
+
+        // 1. 头部检测并按面积降序（稳定排序）
+        let detect_started = Instant::now();
+        let mut heads = detect_heads(&mut self.head_session, &image, self.head_imgsz)?;
+        heads.sort_by(|a, b| b.area().cmp(&a.area()));
+        let detect_elapsed = detect_started.elapsed().as_secs_f32();
+
+        let width = image.width();
+        let height = image.height();
+
+        // 2. 整图兜底候选（对应 HeadCropper.crop 的状态）
+        let (whole_crop, whole_status) = if heads.is_empty() {
+            (image.clone(), "whole_image")
+        } else if heads.len() > 1 {
+            (expand_crop(&image, &heads[0]), "multi_person")
+        } else {
+            (expand_crop(&image, &heads[0]), "head_crop")
+        };
+        let whole_vec = self.ccip.encode(&whole_crop)?;
+        let whole_candidates = self.knn.rank(&whole_vec, top_k, self.threshold);
+
+        // 3. 逐个头：外扩裁剪 → CCIP 编码 → kNN 排序
+        let mut result_heads: Vec<RecognitionHead> = Vec::with_capacity(heads.len());
+        for (index, head) in heads.iter().enumerate() {
+            let crop = expand_crop(&image, head);
+            let vector = self.ccip.encode(&crop)?;
+            let candidates = self.knn.rank(&vector, top_k, self.threshold);
+            let box_w = (head.x1 - head.x0) as f64;
+            let box_h = (head.y1 - head.y0) as f64;
+            let width_f = width as f64;
+            let height_f = height as f64;
+            let bbox = [
+                round_dp(head.x0 as f64 / width_f, 5) as f32,
+                round_dp(head.y0 as f64 / height_f, 5) as f32,
+                round_dp(box_w / width_f, 5) as f32,
+                round_dp(box_h / height_f, 5) as f32,
+            ];
+            let area_ratio = round_dp((box_w * box_h) / (width_f * height_f), 5) as f32;
+            result_heads.push(RecognitionHead {
+                head_index: index,
+                bbox,
+                area_ratio,
+                candidates,
+            });
+        }
+
+        let total_elapsed = started.elapsed().as_secs_f32();
+        let top1 = result_heads
+            .first()
+            .and_then(|head| head.candidates.first())
+            .map(|candidate| format!("role={} diff={:.4}", candidate.role_id, candidate.score_raw))
+            .unwrap_or_else(|| "无头部".to_string());
+        log::info!(
+            "[recognition] 识别完成（{:.2}s，其中检测 {:.2}s）：{} 个头，{:.0}x{:.0}，Top-1 {}",
+            total_elapsed,
+            detect_elapsed,
+            result_heads.len(),
+            width,
+            height,
+            top1
+        );
+
+        Ok(RecognitionResult {
+            width,
+            height,
+            n_heads: result_heads.len(),
+            threshold: self.threshold,
+            score_type: "difference_lower_better".to_string(),
+            whole_status: whole_status.to_string(),
+            whole_candidates,
+            heads: result_heads,
+        })
+    }
+}
+
+/// 创建 ONNX 会话（限制线程数，控制 CPU 与内存占用）
+fn build_session(env: &Environment, path: &Path) -> Result<Session, String> {
+    let mut builder = Session::builder(env).map_err(|e| format!("创建 ONNX 会话失败：{e}"))?;
+    builder = builder
+        .with_intra_threads(ORT_INTRA_THREADS)
+        .map_err(|e| format!("设置 ONNX 线程数失败：{e}"))?;
+    builder = builder
+        .with_inter_threads(1)
+        .map_err(|e| format!("设置 ONNX 线程数失败：{e}"))?;
+    builder
+        .commit_from_file(path)
+        .map_err(|e| format!("加载模型 {} 失败：{e}", path.display()))
+}
+
+/// 解析模型自定义元数据 `imgsz`（形如 `[640, 640]`，返回 (宽, 高)）
+fn parse_imgsz(raw: &str) -> Option<(u32, u32)> {
+    let trimmed = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    let values: Vec<u32> = trimmed
+        .split(',')
+        .filter_map(|part| part.trim().parse::<u32>().ok())
+        .collect();
+    match values.as_slice() {
+        [size] if *size > 0 => Some((*size, *size)),
+        [width, height] if *width > 0 && *height > 0 => Some((*width, *height)),
+        _ => None,
+    }
+}

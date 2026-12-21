@@ -8,6 +8,8 @@ mod live2d_download;
 #[cfg(target_os = "windows")]
 mod live2d_pet;
 mod live2d_remote;
+#[cfg(desktop)]
+mod recognition;
 
 // Manager 提供 get_webview_window，只在桌面端与 debug 构建的分支里用到；
 // 移动端 release 构建会把这些分支整块剔除，因此按同样条件导入避免 unused 告警
@@ -82,6 +84,8 @@ pub fn run() {
         .plugin(tauri_plugin_persisted_scope::init());
 
     let builder = builder.manage(live2d_download::Live2DDownloadManager::new());
+    #[cfg(desktop)]
+    let builder = builder.manage(recognition::RecognitionManager::new());
     #[cfg(target_os = "windows")]
     let builder = builder.manage(live2d_pet::Live2DPetManager::new());
     #[cfg(target_os = "windows")]
@@ -136,7 +140,18 @@ pub fn run() {
         live2d_pet::set_live2d_pet_mouse_follow,
         live2d_pet::close_live2d_pet,
         app_tray::set_app_close_behavior,
-        app_tray::set_live2d_resource_root
+        app_tray::set_live2d_resource_root,
+        recognition::get_recognition_model_status,
+        recognition::install_recognition_models,
+        recognition::list_recognition_versions,
+        recognition::apply_recognition_version,
+        recognition::remove_recognition_version,
+        recognition::cancel_recognition_model_install,
+        recognition::remove_recognition_models,
+        recognition::get_recognition_default_resource_path,
+        recognition::set_recognition_resource_root,
+        recognition::open_recognition_resource_folder,
+        recognition::recognize_local_image
     ]);
 
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
@@ -156,7 +171,18 @@ pub fn run() {
         live2d_download::list_live2d_download_jobs,
         live2d_download::get_live2d_download_job,
         live2d_download::resume_live2d_download_job,
-        live2d_download::cancel_live2d_download_job
+        live2d_download::cancel_live2d_download_job,
+        recognition::get_recognition_model_status,
+        recognition::install_recognition_models,
+        recognition::list_recognition_versions,
+        recognition::apply_recognition_version,
+        recognition::remove_recognition_version,
+        recognition::cancel_recognition_model_install,
+        recognition::remove_recognition_models,
+        recognition::get_recognition_default_resource_path,
+        recognition::set_recognition_resource_root,
+        recognition::open_recognition_resource_folder,
+        recognition::recognize_local_image
     ]);
 
     builder

@@ -1,4 +1,5 @@
 import { setAppCloseBehavior, setLive2DResourceRoot } from "@app/core/adapters/appWindow"
+import { setRecognitionResourceRoot } from "@app/core/adapters/recognition"
 import { ThemeMode } from "@app/core/types/system"
 import { DEFAULT_CONTAINER_COLOR, MIN_COMPONENT_OPACITY, applyComponentOpacity, applyContainerColor } from "@app/core/utils/theme"
 
@@ -203,6 +204,17 @@ export const SETTINGS = {
     applyOnStartup: true,
     normalize: (value: string) => String(value ?? "").trim(),
     applyValue: (value: string) => setLive2DResourceRoot(String(value ?? "").trim()),
+  },
+  "recognition.resourcePath": {
+    label: "角色识别资源文件夹",
+    description: "存放角色识别模型的根目录：current 为当前生效模型，其他版本按版本号目录保存；默认为程序本地数据目录下的 recognition 文件夹",
+    valueType: "string",
+    default: "",
+    storage: "local",
+    apply: "live",
+    applyOnStartup: true,
+    normalize: (value: string) => String(value ?? "").trim(),
+    applyValue: (value: string) => setRecognitionResourceRoot(String(value ?? "").trim()),
   },
   "live2d.defaultPetModel": {
     label: "默认桌宠模型",

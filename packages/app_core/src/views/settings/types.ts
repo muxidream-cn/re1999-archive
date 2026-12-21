@@ -22,7 +22,14 @@ export type SettingsFieldControl =
       onChange?: (value: string) => void
     }
   | { type: "input"; placeholder?: string; disabled?: boolean; onChange?: (value: string) => void }
-  | { type: "path"; placeholder?: string; disabled?: boolean; onChange?: (value: string) => void }
+  | {
+      type: "path"
+      /** 路径所属模块：决定使用哪个适配器与文案（默认 live2d） */
+      target?: "live2d" | "recognition"
+      placeholder?: string
+      disabled?: boolean
+      onChange?: (value: string) => void
+    }
   | { type: "color"; disabled?: boolean; onChange?: (value: string) => void }
   | {
       type: "slider"

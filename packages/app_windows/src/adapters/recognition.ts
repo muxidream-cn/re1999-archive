@@ -1,0 +1,79 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
+import { appLocalDataDir, join } from "@tauri-apps/api/path"
+import { getCurrentWebview } from "@tauri-apps/api/webview"
+import { open } from "@tauri-apps/plugin-dialog"
+
+import type {
+  RecognitionAdapter,
+  RecognitionModelEvent,
+  RecognitionModelStatus,
+  RecognitionResult,
+  RecognitionVersionList,
+} from "@app/core/adapters/recognition"
+
+const IMAGE_FILTERS = [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] }]
+
+/**
+ * Windows 端本地角色识别适配器
+ * - 模型资源按版本存放在资源根目录（`current/` + 版本号目录），推理完全在本地 ONNX Runtime 中完成
+ * - 图片只传本地路径，不通过 IPC 传输图片字节
+ */
+export const createWindowsRecognitionAdapter = (): RecognitionAdapter => ({
+  kind: "local",
+  supported: true,
+  getModelStatus: () => invoke<RecognitionModelStatus>("get_recognition_model_status"),
+  installModel: () => invoke<RecognitionModelStatus>("install_recognition_models"),
+  listVersions: (options) => invoke<RecognitionVersionList>("list_recognition_versions", { refresh: options?.refresh ?? false }),
+  applyVersion: (version) => invoke<RecognitionModelStatus>("apply_recognition_version", { version }),
+  removeVersion: (version) => invoke<RecognitionModelStatus>("remove_recognition_version", { version }),
+  cancelInstall: () => invoke<void>("cancel_recognition_model_install"),
+  removeModel: () => invoke<RecognitionModelStatus>("remove_recognition_models"),
+  subscribeModelEvents: async (handlers) => {
+    const unlisten = await listen<RecognitionModelEvent>("recognition-model-install", (event) => handlers.onEvent(event.payload))
+    return () => unlisten()
+  },
+  pickDirectory: async () => {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: "选择角色识别资源文件夹",
+    })
+    return typeof selected === "string" ? selected : null
+  },
+  getDefaultResourcePath: async () => {
+    try {
+      return await invoke<string>("get_recognition_default_resource_path")
+    } catch (error) {
+      console.warn("调用默认角色识别资源目录命令失败，回退到应用本地数据目录计算:", error)
+      return join(await appLocalDataDir(), "recognition")
+    }
+  },
+  openResourceFolder: (root) => invoke<void>("open_recognition_resource_folder", { root }),
+  setResourceRoot: (root) => invoke<void>("set_recognition_resource_root", { root }),
+  pickImagePath: async () => {
+    const selected = await open({
+      multiple: false,
+      title: "选择要识别的图片",
+      filters: IMAGE_FILTERS,
+    })
+    return typeof selected === "string" ? selected : null
+  },
+  getImagePreviewUrl: (path) => convertFileSrc(path),
+  subscribeImageDrag: async (handlers) => {
+    const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
+      const payload = event.payload
+      if (payload.type === "enter" || payload.type === "over") {
+        handlers.onDragActive(true)
+      } else if (payload.type === "leave") {
+        handlers.onDragActive(false)
+      } else if (payload.type === "drop") {
+        handlers.onDragActive(false)
+        if (payload.paths.length) handlers.onDrop(payload.paths)
+      }
+    })
+    return () => unlisten()
+  },
+  recognizeImage: (path, topK) => invoke<RecognitionResult>("recognize_local_image", { path, topK }),
+  recognizeCrop: () => Promise.reject(new Error("Windows 端使用本地整图识别，不上传裁切头像")),
+})

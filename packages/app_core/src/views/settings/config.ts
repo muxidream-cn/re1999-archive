@@ -1,4 +1,4 @@
-import { Images, Info, Megaphone, RefreshCcw, Settings2, UserRound } from "@lucide/vue"
+import { Images, Info, Megaphone, RefreshCcw, ScanFace, Settings2, UserRound } from "@lucide/vue"
 
 import { openUrl } from "@app/core/adapters/utils"
 import useDevice from "@app/core/hooks/useDevice"
@@ -9,6 +9,7 @@ import { settingMeta } from "@app/core/views/settings/schema.js"
 import AboutSection from "./components/AboutSection.vue"
 import AnnouncementSection from "./components/AnnouncementSection.vue"
 import Live2DSettingsSources from "./components/Live2DSettingsSources.vue"
+import RecognitionSettingsPanel from "./components/RecognitionSettingsPanel.vue"
 import UpdateSection from "./components/UpdateSection.vue"
 import { defineSettingsField, type AboutAppInfo, type SettingsSectionConfig } from "./types"
 
@@ -113,6 +114,24 @@ export const settingsSections: SettingsSectionConfig[] = [
     ],
     // GitHub 下载源等桌宠设置排在资源文件夹字段之前
     component: Live2DSettingsSources,
+    componentFirst: true,
+  },
+  {
+    id: "recognition",
+    title: "角色识别",
+    icon: ScanFace,
+    visible: true,
+    fields: [
+      {
+        ...defineSettingsField("recognition.resourcePath", {
+          type: "path",
+          target: "recognition",
+          placeholder: "选择或输入角色识别资源文件夹路径",
+        }),
+      },
+    ],
+    // 模型版本管理排在资源文件夹字段之前
+    component: RecognitionSettingsPanel,
     componentFirst: true,
   },
   /* 单独设置页面 */

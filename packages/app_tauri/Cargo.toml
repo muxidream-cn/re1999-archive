@@ -23,7 +23,8 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 # 不开启 devtools feature：Tauri 2 在 debug 构建默认启用 devtools，
 # release 构建不带该 feature 才能真正把调试面板从产物中移除
-tauri = { version = "2.11.3", features = ["tray-icon"] }
+# protocol-asset 用于前端通过 convertFileSrc 预览本地所选图片（tauri.conf.json 开启了 assetProtocol）
+tauri = { version = "2.11.3", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-log = "2"
 tauri-plugin-http = "2"
 tauri-plugin-pinia = "4"
@@ -33,12 +34,16 @@ tauri-plugin-fs = "2.5.2"
 tauri-plugin-persisted-scope = "=2.3.8"
 tauri-plugin-dialog = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "fs", "io-util", "sync", "rt"] }
 tauri-plugin-status-bar = { path = "../app_plugins/tauri_plugin_statusbar" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
+# 本地角色识别（仅桌面端；识别核心模块不依赖 Tauri，便于后续 Android 复用同一套推理代码）
+ort = "=2.0.0-rc.15"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+sha2 = "0.10"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # 版本必须与 tauri 依赖树中的 webview2-com 保持一致，

@@ -40,3 +40,6 @@ packages/app_core/src/components/template/*
 !.env.*.template
 **/memo.md
 .workbuddy
+
+# 角色识别模型包构建产物（模型二进制不进仓库）
+recognition-model-pack/
