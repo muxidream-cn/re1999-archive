@@ -21,6 +21,8 @@ const props = defineProps<{
   result: RecognitionResult | null
   activeTarget: number | "whole"
   canRecognize: boolean
+  /** 当前是否为云端识别模式（用于切换提示文案与上传限制说明） */
+  cloudMode: boolean
   roleNameMap: Map<number, string>
 }>()
 
@@ -43,7 +45,7 @@ const boxStyle = (bbox: [number, number, number, number]): CSSProperties => ({
 
 /**
  * 与候选面板口径一致：Top1 候选过阈值才算可置信
- * @param head
+ * @param head 头部检测结果
  */
 const headConfident = (head: RecognitionHead) => (head.candidates[0]?.confidencePercent ?? 0) > 0
 
@@ -81,7 +83,11 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
             <ScanFace class="text-primary size-4" />
             图片与检测框
           </CardTitle>
-          <CardDescription>选择、拖入或从顶部缩略图选择图片后会自动识别；识别后点击检测框可切换查看不同头部的候选。</CardDescription>
+          <CardDescription>{{
+            cloudMode
+              ? "选择、拖入或从顶部缩略图选择图片后会自动上传服务端识别（需联网）；识别后可点击检测框切换查看不同头部的候选。"
+              : "选择、拖入或从顶部缩略图选择图片后会自动在本机识别；识别后可点击检测框切换查看不同头部的候选。"
+          }}</CardDescription>
         </div>
         <div v-if="hasImage" class="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" :disabled="recognizing" @click="emit('pick')">
@@ -111,7 +117,13 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
         </div>
         <div class="flex flex-col gap-1">
           <p class="text-sm font-medium">{{ dragActive ? "松开鼠标以载入图片" : "将图片拖到这里，或点击下方按钮选择" }}</p>
-          <p class="text-muted-foreground text-xs">支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 100 MB；置入后自动识别，全程在本地完成。</p>
+          <p class="text-muted-foreground text-xs">
+            {{
+              cloudMode
+                ? "支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 10 MB、像素不超过 4096×4096。"
+                : "支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 100 MB。"
+            }}
+          </p>
         </div>
         <Button size="lg" class="mt-1" @click="emit('pick')">
           <ImagePlus />
@@ -145,7 +157,7 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
             </div>
             <div v-if="recognizing" class="bg-background/60 absolute inset-0 flex items-center justify-center gap-2 text-xs backdrop-blur-[1px]">
               <Loader class="text-primary size-4 animate-spin" />
-              正在本地识别…
+              {{ cloudMode ? "正在云端识别…" : "正在本地识别…" }}
             </div>
           </div>
         </div>
@@ -155,7 +167,9 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
             <Badge variant="secondary" class="font-mono">{{ result.width }} × {{ result.height }}</Badge>
             <Badge variant="outline">检测到 {{ result.nHeads }} 个头</Badge>
           </template>
-          <span v-else-if="!recognizing && !itemError">置入图片后会自动进行本地识别；首次加载模型约需数秒。</span>
+          <span v-else-if="!recognizing && !itemError">{{
+            cloudMode ? "置入图片后会自动进行云端识别；需联网，首次上传可能稍慢。" : "置入图片后会自动进行本地识别；首次加载模型约需数秒。"
+          }}</span>
         </div>
         <Alert v-if="itemError" variant="destructive">
           <Info />
@@ -167,7 +181,7 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
           <AlertTitle>未检测到头部</AlertTitle>
           <AlertDescription>已使用整图兜底识别。无脸图、远景或非人形角色可能无法可靠识别。</AlertDescription>
         </Alert>
-        <p v-else-if="result && result.nHeads > 1" class="text-muted-foreground text-[11px]">
+        <p v-else-if="result && result.nHeads > 1" class="text-muted-foreground text-left text-[11px]">
           检测到多个头部，可点击检测框或右侧标签切换查看每个头的候选。
         </p>
       </template>

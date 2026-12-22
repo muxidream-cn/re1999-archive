@@ -177,6 +177,12 @@ export interface RecognitionCropRequest {
   bytes: Uint8Array
 }
 
+/** 云端整图识别契约：客户端上传整图，由服务端检测头部并外扩裁剪 */
+export interface RecognitionImageRequest {
+  fileName: string
+  bytes: Uint8Array
+}
+
 /** 识别实现类型：本地推理 / 云端识别 / 默认不支持 */
 export type RecognitionAdapterKind = "local" | "cloud" | "none"
 
@@ -225,6 +231,10 @@ export interface RecognitionAdapter {
   subscribeImageDrag: (handlers: RecognitionImageDragHandlers) => Promise<() => void>
   /** 本地整图识别 */
   recognizeImage: (path: string, topK?: number) => Promise<RecognitionResult>
-  /** 云端裁切头像识别（Web 端后续接入） */
+  /** 云端裁切头像识别（Web 端：只上传裁切头像） */
   recognizeCrop: (request: RecognitionCropRequest) => Promise<RecognitionCandidate[]>
+  /** 读取本地图片原始字节（本地端可选：切换云端识别时上传整图） */
+  readImageFile?: (path: string) => Promise<RecognitionImageRequest>
+  /** 云端整图识别（可选：上传整图，由服务端检测头部并返回完整识别结果） */
+  recognizeImageFile?: (request: RecognitionImageRequest, topK?: number) => Promise<RecognitionResult>
 }

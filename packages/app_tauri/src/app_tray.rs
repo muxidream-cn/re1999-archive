@@ -15,6 +15,8 @@ const MAIN_WINDOW_LABEL: &str = "main";
 const TRAY_NAVIGATE_EVENT: &str = "app-tray-navigate";
 /// 主窗口挂起状态事件（载荷为 bool，true 表示窗口已不可见，应释放渲染）
 const WINDOW_SUSPENDED_EVENT: &str = "app-window-suspended";
+/// 主窗口关闭请求事件（通知前端弹出关闭方式询问）
+const CLOSE_REQUESTED_EVENT: &str = "app-close-requested";
 
 const MENU_SHOW_MAIN: &str = "show_main";
 const MENU_OPEN_SETTINGS: &str = "open_settings";
@@ -32,6 +34,8 @@ const MENU_PET_MODEL_PREFIX: &str = "pet_model:";
 pub struct AppShellState {
     /// 关闭主窗口时最小化到托盘（false 为直接退出）
     close_to_tray: AtomicBool,
+    /// 关闭主窗口时是否弹出询问（true 时由前端弹窗决定关闭方式）
+    ask_before_close: AtomicBool,
     /// 应用正在退出时不拦截主窗口关闭事件
     exiting: AtomicBool,
     /// 主窗口 WebView 是否已挂起
@@ -46,6 +50,7 @@ impl Default for AppShellState {
     fn default() -> Self {
         Self {
             close_to_tray: AtomicBool::new(true),
+            ask_before_close: AtomicBool::new(true),
             exiting: AtomicBool::new(false),
             webview_suspended: AtomicBool::new(false),
             resource_root: Mutex::new(String::new()),
@@ -331,7 +336,11 @@ fn attach_main_window_events(app: &AppHandle) {
                 return;
             }
             api.prevent_close();
-            if state.close_to_tray.load(Ordering::SeqCst) {
+            if state.ask_before_close.load(Ordering::SeqCst) {
+                if let Err(error) = app_handle.emit_to(MAIN_WINDOW_LABEL, CLOSE_REQUESTED_EVENT, ()) {
+                    log::warn!("发送主窗口关闭询问事件失败：{error}");
+                }
+            } else if state.close_to_tray.load(Ordering::SeqCst) {
                 hide_main_to_tray(&app_handle);
             } else {
                 exit_app(&app_handle);
@@ -419,16 +428,43 @@ fn set_main_webview_visible(app: &AppHandle, visible: bool) {
     }
 }
 
+/// 将前端传入的关闭行为解析为「是否最小化到托盘」
+fn parse_close_behavior(behavior: &str) -> Result<bool, String> {
+    match behavior {
+        "minimize" => Ok(true),
+        "exit" => Ok(false),
+        other => Err(format!("未知的关闭行为：{other}")),
+    }
+}
+
 /// 同步主窗口关闭行为设置到宿主
 #[tauri::command]
 pub fn set_app_close_behavior(app: AppHandle, behavior: String) -> Result<(), String> {
-    let close_to_tray = match behavior.as_str() {
-        "minimize" => true,
-        "exit" => false,
-        other => return Err(format!("未知的关闭行为：{other}")),
-    };
+    let close_to_tray = parse_close_behavior(&behavior)?;
     let state = app.state::<AppShellState>();
     state.close_to_tray.store(close_to_tray, Ordering::SeqCst);
+    Ok(())
+}
+
+/// 同步关闭主窗口时是否弹窗询问到宿主
+#[tauri::command]
+pub fn set_app_close_ask(app: AppHandle, ask: bool) -> Result<(), String> {
+    let state = app.state::<AppShellState>();
+    state.ask_before_close.store(ask, Ordering::SeqCst);
+    Ok(())
+}
+
+/// 前端关闭询问弹窗确认后执行对应关闭动作
+#[tauri::command]
+pub fn confirm_app_close(app: AppHandle, behavior: String) -> Result<(), String> {
+    let close_to_tray = parse_close_behavior(&behavior)?;
+    let state = app.state::<AppShellState>();
+    state.close_to_tray.store(close_to_tray, Ordering::SeqCst);
+    if close_to_tray {
+        hide_main_to_tray(&app);
+    } else {
+        exit_app(&app);
+    }
     Ok(())
 }
 

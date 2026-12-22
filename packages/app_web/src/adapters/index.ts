@@ -15,6 +15,6 @@ export const bootstrap = () => {
   configureUtils(createWindowsUtils())
   // 配置首页蜘蛛，按端提供缩放与定位
   configureSpider(spiderConfig)
-  // 配置角色识别：Web 端仅保留云端上传裁切头像的实现位置，暂未接入服务端
+  // 配置角色识别：Web 端通过服务端 /wallpaper/recognition 识别裁切头像或整图
   configureRecognitionAdapter(createWebRecognitionAdapter())
 }

@@ -51,6 +51,12 @@ export const settingsSections: SettingsSectionConfig[] = [
         }),
       },
       {
+        ...defineSettingsField("general.closeAsk", {
+          type: "switch",
+          disabled: isWeb.value,
+        }),
+      },
+      {
         key: "general.changeBackground",
         type: "action",
         label: "切换背景图",

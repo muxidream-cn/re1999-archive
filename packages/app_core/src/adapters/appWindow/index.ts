@@ -8,7 +8,10 @@ const noopUnsubscribe = () => undefined
 const fallbackAdapter: AppWindowAdapter = {
   supported: false,
   setCloseBehavior: async () => undefined,
+  setCloseAsk: async () => undefined,
+  confirmClose: async () => undefined,
   setLive2DResourceRoot: async () => undefined,
+  subscribeCloseRequested: async () => noopUnsubscribe,
   subscribeNavigate: async () => noopUnsubscribe,
   subscribeSuspended: async () => noopUnsubscribe,
 }
@@ -31,10 +34,28 @@ export const isAppWindowSupported = () => getAppWindowAdapter().supported
 export const setAppCloseBehavior = (behavior: AppCloseBehavior) => getAppWindowAdapter().setCloseBehavior(behavior)
 
 /**
+ * 同步关闭主窗口时是否弹窗询问到宿主
+ * @param ask 是否每次都询问
+ */
+export const setAppCloseAsk = (ask: boolean) => getAppWindowAdapter().setCloseAsk(ask)
+
+/**
+ * 前端弹窗确认后执行关闭动作
+ * @param behavior 用户选择的关闭行为
+ */
+export const confirmAppClose = (behavior: AppCloseBehavior) => getAppWindowAdapter().confirmClose(behavior)
+
+/**
  * 同步 Live2D 资源根目录到宿主（供托盘列出本地已有模型）
  * @param root 资源根目录路径
  */
 export const setLive2DResourceRoot = (root: string) => getAppWindowAdapter().setLive2DResourceRoot(root)
+
+/**
+ * 订阅主窗口关闭请求（宿主已阻止默认关闭，需前端弹窗询问后确认）
+ * @param handler 关闭请求回调
+ */
+export const subscribeAppCloseRequested = (handler: () => void) => getAppWindowAdapter().subscribeCloseRequested(handler)
 
 /**
  * 订阅托盘菜单发起的路由跳转

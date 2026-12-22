@@ -1,4 +1,4 @@
-import { setAppCloseBehavior, setLive2DResourceRoot } from "@app/core/adapters/appWindow"
+import { setAppCloseAsk, setAppCloseBehavior, setLive2DResourceRoot } from "@app/core/adapters/appWindow"
 import { setRecognitionResourceRoot } from "@app/core/adapters/recognition"
 import { ThemeMode } from "@app/core/types/system"
 import { DEFAULT_CONTAINER_COLOR, MIN_COMPONENT_OPACITY, applyComponentOpacity, applyContainerColor } from "@app/core/utils/theme"
@@ -92,7 +92,7 @@ export const SETTINGS = {
   },
   "general.closeBehavior": {
     label: "关闭主窗口时",
-    description: "选择最小化到系统托盘（可从右下角托盘图标恢复）或直接退出应用",
+    description: "选择最小化到系统托盘（可从右下角托盘图标恢复）或直接退出应用；未开启关闭询问时直接按此执行",
     valueType: "string",
     default: "minimize",
     options: CLOSE_BEHAVIOR_OPTIONS,
@@ -101,6 +101,16 @@ export const SETTINGS = {
     applyOnStartup: true,
     normalize: (value: string) => (value === "exit" ? "exit" : "minimize"),
     applyValue: (value: string) => setAppCloseBehavior(value === "exit" ? "exit" : "minimize"),
+  },
+  "general.closeAsk": {
+    label: "关闭时询问",
+    description: "关闭主窗口时弹窗询问最小化到托盘还是直接关闭，并可在弹窗中随时关闭此询问",
+    valueType: "boolean",
+    default: true,
+    storage: "local",
+    apply: "live",
+    applyOnStartup: true,
+    applyValue: (value: boolean) => setAppCloseAsk(Boolean(value)),
   },
   "general.backgroundImage": {
     label: "背景图",
@@ -215,6 +225,15 @@ export const SETTINGS = {
     applyOnStartup: true,
     normalize: (value: string) => String(value ?? "").trim(),
     applyValue: (value: string) => setRecognitionResourceRoot(String(value ?? "").trim()),
+  },
+  "recognition.inferenceMode": {
+    label: "角色识别推理方式",
+    description: "识别页使用本地推理还是云端识别（也可在识别页左上角徽章旁的切换按钮修改）",
+    valueType: "string",
+    default: "local",
+    storage: "local",
+    apply: "live",
+    normalize: (value: string) => (value === "cloud" ? "cloud" : "local"),
   },
   "live2d.defaultPetModel": {
     label: "默认桌宠模型",

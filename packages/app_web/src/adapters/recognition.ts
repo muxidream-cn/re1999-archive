@@ -1,4 +1,12 @@
-import type { RecognitionAdapter, RecognitionModelStatus } from "@app/core/adapters/recognition"
+import {
+  recognizeCloudCrop,
+  recognizeCloudImage,
+  type RecognitionAdapter,
+  type RecognitionCandidate,
+  type RecognitionCropRequest,
+  type RecognitionImageRequest,
+  type RecognitionModelStatus,
+} from "@app/core/adapters/recognition"
 
 const emptyModelStatus = (): RecognitionModelStatus => ({
   state: "notInstalled",
@@ -18,12 +26,13 @@ const emptyModelStatus = (): RecognitionModelStatus => ({
   installedVersions: [],
 })
 
-const cloudUnavailable = (): Promise<never> => Promise.reject(new Error("云端识别接口尚未接入，Web 端当前仅保留识别适配器抽象"))
+const cloudUnavailable = (): Promise<never> => Promise.reject(new Error("云端识别适配器不支持本地模型管理操作"))
 
 /**
- * Web 端云端识别适配器占位
- * - 后续接入方式：客户端上传裁切好的头像（`recognizeCrop`）到服务端识别接口
- * - 本次不实现服务端接口与 Web 识别页面，页面会按 `supported: false` 给出提示
+ * Web 端云端识别适配器
+ * - 模式一（`recognizeCrop`）：只上传裁切后的头像，返回候选角色列表
+ * - 模式二（`recognizeImageFile`）：上传整图，服务端检测头部并外扩裁剪后返回完整识别结果
+ * - 图片只在服务端内存中处理，不落盘；页面接入云端分支前保持 `supported: false`
  */
 export const createWebRecognitionAdapter = (): RecognitionAdapter => ({
   kind: "cloud",
@@ -46,5 +55,6 @@ export const createWebRecognitionAdapter = (): RecognitionAdapter => ({
   getImagePreviewUrl: (path) => path,
   subscribeImageDrag: async () => () => {},
   recognizeImage: cloudUnavailable,
-  recognizeCrop: cloudUnavailable,
+  recognizeCrop: (request: RecognitionCropRequest): Promise<RecognitionCandidate[]> => recognizeCloudCrop(request),
+  recognizeImageFile: (request: RecognitionImageRequest, topK?: number) => recognizeCloudImage(request, topK),
 })

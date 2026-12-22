@@ -7,8 +7,11 @@ import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@shadcn/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@shadcn/ui/dialog"
 import { Label } from "@shadcn/ui/label"
 import { Progress } from "@shadcn/ui/progress"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shadcn/ui/tabs"
+import { ToggleGroup, ToggleGroupItem } from "@shadcn/ui/toggle-group"
 
 import RecognitionCandidatePanel from "./components/RecognitionCandidatePanel.vue"
 import RecognitionGalleryStrip from "./components/RecognitionGalleryStrip.vue"
@@ -18,6 +21,10 @@ import RecognitionVersionManagerDialog from "./components/RecognitionVersionMana
 const {
   adapter,
   supported,
+  cloudMode,
+  ready,
+  toggleInferenceMode,
+  busy,
   modelStatus,
   modelReady,
   dragActive,
@@ -55,14 +62,29 @@ const {
 } = useRecognition()
 
 const versionDialogOpen = ref(false)
+const guideDialogOpen = ref(false)
 
 /** 就绪徽章文案：版本号统一 v 前缀 */
 const readyLabel = computed(() => {
   const version = modelStatus.value?.version?.trim()
   if (!version) return "模型已就绪"
   const normalized = /^v/i.test(version) ? version : `v${version}`
-  return `${normalized} 已就绪`
+  return `本地模型 ${normalized} 已就绪`
 })
+
+/** 识别进行中禁止切换推理方式，避免本地与云端结果口径混用 */
+const modeSwitchDisabled = computed(() => !supported || busy.value || batchRunning.value || scanning.value || recognizing.value)
+
+/**
+ * 切换推理方式：ToggleGroup 单选的值为 cloud / local，与当前模式一致时忽略
+ * @param value 选中的模式值（单选时可能为字符串或空数组）
+ */
+const handleInferenceModeChange = (value: unknown) => {
+  const next = Array.isArray(value) ? value[0] : value
+  if (next !== "cloud" && next !== "local") return
+  if (next === (cloudMode.value ? "cloud" : "local")) return
+  toggleInferenceMode()
+}
 </script>
 
 <template>
@@ -72,20 +94,103 @@ const readyLabel = computed(() => {
         <div class="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
           <Badge
             v-if="supported"
-            :variant="modelReady ? 'default' : 'outline'"
+            :variant="ready ? 'default' : 'outline'"
             class="h-6 px-2.5"
-            :class="cn(!modelReady && 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400')"
+            :class="cn(!ready && 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400')"
           >
-            {{ modelReady ? readyLabel : "本地模型未安装" }}
-          </Badge>
-          <Badge variant="outline" class="h-6 px-2.5">
-            <Monitor v-if="adapter.kind === 'local'" />
+            <Monitor v-if="!cloudMode" />
             <Cloud v-else />
-            {{ adapter.kind === "local" ? "本地推理" : adapter.kind === "cloud" ? "云端识别" : "暂不支持" }}
+            {{ cloudMode ? "云端识别已就绪" : modelReady ? readyLabel : "本地模型未安装" }}
           </Badge>
-          <Info class="size-3.5" /> 推理在本机完成，图片不会上传。
+          <ToggleGroup
+            v-if="supported"
+            :model-value="cloudMode ? 'cloud' : 'local'"
+            type="single"
+            variant="outline"
+            size="sm"
+            @update:model-value="handleInferenceModeChange"
+          >
+            <ToggleGroupItem
+              value="cloud"
+              aria-label="云端识别"
+              title="切换到云端识别（需联网，上传整图到服务端）"
+              :disabled="modeSwitchDisabled"
+              class="h-6 px-2"
+            >
+              <Cloud class="h-4 w-4" />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="local" aria-label="本地推理" title="切换到本机本地推理" :disabled="modeSwitchDisabled" class="h-6 px-2">
+              <Monitor class="h-4 w-4" />
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <Info class="size-3.5" />
+          {{ cloudMode ? "图片会上传到服务端识别，需联网。" : "推理在本机完成，图片不会上传。" }}
         </div>
-        <Button :disabled="!supported" @click="versionDialogOpen = true"> <Settings2 class="size-3.5" />管理模型</Button>
+        <div class="flex items-center gap-2">
+          <Dialog v-model:open="guideDialogOpen">
+            <DialogTrigger as-child>
+              <Button variant="outline">
+                <Info class="size-3.5" />
+                模式说明
+              </Button>
+            </DialogTrigger>
+            <DialogContent class="max-w-xl">
+              <DialogHeader>
+                <DialogTitle>本地推理与云端识别说明</DialogTitle>
+              </DialogHeader>
+              <Tabs default-value="local" class="gap-3">
+                <TabsList class="grid w-full grid-cols-2">
+                  <TabsTrigger value="local">
+                    <Monitor />
+                    本地推理（推荐）
+                  </TabsTrigger>
+                  <TabsTrigger value="cloud">
+                    <Cloud />
+                    云端识别（仅供试用）
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="local" class="text-muted-foreground text-xs leading-relaxed">
+                  <ul class="list-disc space-y-2 pl-4">
+                    <li>
+                      <span class="text-foreground font-medium">速度超快：</span>
+                      裁切头像约 0.2 秒/张；整图首次约 0.9 秒、后续约 0.3 秒/张；支持文件夹批量识别。
+                    </li>
+                    <li>
+                      <span class="text-foreground font-medium">配置极低：</span>
+                      普通 CPU 即可，无需独立显卡，无需联网；默认 4 线程推理（可调），图片全程在本机处理、不上传。
+                    </li>
+                    <li>
+                      <span class="text-foreground font-medium">版本一致：</span>
+                      识别模型与云端使用同一版本口径；可在「管理本地模型」中升级或切换模型版本。
+                    </li>
+                    <li>
+                      <span class="text-foreground font-medium">隐私与合规：</span>
+                      全程无上传，图片不出本机，不涉及素材外传。
+                    </li>
+                  </ul>
+                </TabsContent>
+                <TabsContent value="cloud" class="text-muted-foreground text-xs leading-relaxed">
+                  <ul class="list-disc space-y-2 pl-4">
+                    <li><span class="text-foreground font-medium">功能限制：</span> 云端模式暂不支持文件夹一键「全部识别」，仅支持单张识别。</li>
+                    <li>
+                      <span class="text-foreground font-medium">性能限制：</span>
+                      服务器性能与带宽有限，服务端串行处理、等待队列上限
+                      8；并发或网络较差时可能排队变慢或提示「角色识别请求过多，请稍后再试」，因此云端识别仅供尝鲜试用。
+                    </li>
+                    <li>
+                      <span class="text-foreground font-medium">隐私与用途：</span>
+                      需联网并上传整图（单张 ≤10 MB、≤4096×4096 像素）；图片仅在服务端内存中用于本次识别，不落盘、不存储，也不会加入向量库。
+                    </li>
+                  </ul>
+                </TabsContent>
+              </Tabs>
+              <DialogFooter>
+                <Button variant="outline" @click="guideDialogOpen = false">知道了</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Button :disabled="!supported || cloudMode" @click="versionDialogOpen = true"> <Settings2 class="size-3.5" />管理本地模型 </Button>
+        </div>
       </div>
 
       <Card v-if="!supported" class="shrink-0">
@@ -164,7 +269,12 @@ const readyLabel = computed(() => {
             <div v-if="items.length" class="flex flex-wrap items-center gap-2">
               <Badge variant="outline" class="font-mono">{{ completedCount }} / {{ items.length }} 已处理</Badge>
               <Progress :model-value="batchProgressPercent" class="h-1.5 min-w-24 flex-1" />
-              <Button size="sm" :disabled="!modelReady || batchRunning || scanning" @click="recognizeAll">
+              <Button
+                size="sm"
+                :disabled="!modelReady || batchRunning || scanning || cloudMode"
+                :title="cloudMode ? '云端识别仅供试用，文件夹批量识别请切换本地推理' : undefined"
+                @click="recognizeAll"
+              >
                 <Play />
                 识别全部
               </Button>
@@ -190,6 +300,7 @@ const readyLabel = computed(() => {
             :result="result"
             :active-target="activeTarget"
             :can-recognize="canRecognize"
+            :cloud-mode="cloudMode"
             :role-name-map="roleNameMap"
             @pick="pickImage"
             @recognize="recognize"
@@ -207,6 +318,6 @@ const readyLabel = computed(() => {
       </template>
     </div>
 
-    <RecognitionVersionManagerDialog v-if="supported" v-model:open="versionDialogOpen" @changed="refreshModelStatus" />
+    <RecognitionVersionManagerDialog v-if="supported && !cloudMode" v-model:open="versionDialogOpen" @changed="refreshModelStatus" />
   </div>
 </template>

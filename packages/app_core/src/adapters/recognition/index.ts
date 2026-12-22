@@ -1,5 +1,7 @@
 import type { RecognitionAdapter, RecognitionModelStatus } from "./type"
 
+export { CLOUD_RECOGNITION_TIMEOUT, recognizeCloudCrop, recognizeCloudImage, uploadCloudRecognition } from "./cloud"
+export type { CloudRecognitionCropData, CloudRecognitionImageData } from "./cloud"
 export type {
   RecognitionAdapter,
   RecognitionAdapterKind,
@@ -8,6 +10,7 @@ export type {
   RecognitionCropRequest,
   RecognitionHead,
   RecognitionImageDragHandlers,
+  RecognitionImageRequest,
   RecognitionInstalledVersion,
   RecognitionModelEvent,
   RecognitionModelEventHandlers,

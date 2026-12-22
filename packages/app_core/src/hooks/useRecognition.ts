@@ -67,6 +67,16 @@ export default function useRecognition() {
   const modelStatus = shallowRef<RecognitionModelStatus | null>(null)
   const pendingAction = ref(false)
   const dragActive = ref(false)
+
+  /** 推理方式（本地 / 云端）：读取设置项，默认本地 */
+  const inferenceMode = computed<"local" | "cloud">(() => (settings.getValue("recognition.inferenceMode") === "cloud" ? "cloud" : "local"))
+  /** 当前端是否具备云端识别能力：Web 端适配器本身为云端；本地端需提供读文件字节与上传方法 */
+  const cloudAvailable = computed(() => {
+    if (adapter.kind === "cloud") return adapter.supported
+    return typeof adapter.readImageFile === "function" && typeof adapter.recognizeImageFile === "function"
+  })
+  /** 是否处于云端识别模式（设置选了云端且当前端支持） */
+  const cloudMode = computed(() => inferenceMode.value === "cloud" && cloudAvailable.value)
   /** 图片条目列表（单图或目录扫描后的批量列表；列表整体替换，条目内部浅响应） */
   const items = shallowRef<RecognitionItem[]>([])
   /** 当前选中的条目路径 */
@@ -91,6 +101,8 @@ export default function useRecognition() {
 
   const modelReady = computed(() => modelStatus.value?.installed === true && modelStatus.value.state === "ready")
   const busy = computed(() => pendingAction.value || isRecognitionModelBusy(modelStatus.value))
+  /** 当前推理方式是否就绪：云端模式始终就绪（服务端异常在识别时报错）；本地模式需本地模型就绪 */
+  const ready = computed(() => (cloudMode.value ? true : modelReady.value))
 
   const selectedItem = computed(() => {
     const path = selectedPathValue.value
@@ -106,13 +118,40 @@ export default function useRecognition() {
   const canRecognize = computed(
     () =>
       supported &&
-      modelReady.value &&
+      ready.value &&
       !!selectedItem.value &&
       selectedItem.value.status !== "loading" &&
       !batchRunning.value &&
       !busy.value &&
       !scanning.value
   )
+
+  /** 切换推理方式（本地 <-> 云端）：识别进行中禁止切换，避免结果口径混用 */
+  const toggleInferenceMode = () => {
+    if (busy.value || batchRunning.value || scanning.value || recognizing.value) {
+      toast.warning("请等待当前识别任务结束后再切换推理方式")
+      return
+    }
+    const next = cloudMode.value ? "local" : "cloud"
+    if (next === "cloud" && !cloudAvailable.value) {
+      toast.error("当前端暂不支持云端识别")
+      return
+    }
+    if (next === "local" && !supported) {
+      toast.error("当前端暂不支持本地推理")
+      return
+    }
+    settings.setValue("recognition.inferenceMode", next)
+    // 清空上一次识别结果，避免本地与云端结果混用；有选中图片时自动按新模式重新识别
+    for (const item of items.value) {
+      item.result = null
+      item.error = null
+      item.status = "idle"
+      item.activeTarget = 0
+    }
+    toast.success(next === "cloud" ? "已切换到云端识别" : "已切回本地推理")
+    if (selectedPath.value) void autoRecognize(selectedPath.value)
+  }
 
   const completedCount = computed(() => items.value.filter((item) => item.status === "done" || item.status === "error").length)
   const batchProgressPercent = computed(() => {
@@ -146,8 +185,9 @@ export default function useRecognition() {
       activeTarget: 0,
     })
 
-  /** 确保模型状态已加载且就绪（首次进入页面即拖入图片时避免状态尚未拉取） */
+  /** 确保当前推理方式就绪（云端模式无需本地模型；本地模式首次进入页即拖入图片时避免状态尚未拉取） */
   const ensureModelReady = async () => {
+    if (cloudMode.value) return true
     if (modelReady.value) return true
     await refreshModelStatus()
     return modelReady.value
@@ -266,18 +306,25 @@ export default function useRecognition() {
    * @param options.batch 是否为批量流程（批量中单张失败不弹 toast，避免刷屏）
    */
   const recognizeItem = async (path: string, options?: { batch?: boolean }): Promise<void> => {
-    if (!supported) return
+    if (!supported && !cloudMode.value) return
     const batch = options?.batch === true
     const item = findItem(path)
     if (!item || item.status === "loading") return
-    if (!modelReady.value) {
+    if (!ready.value) {
       if (!batch) toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
       return
     }
     item.status = "loading"
     item.error = null
     try {
-      const output = await adapter.recognizeImage(path)
+      let output: RecognitionResult
+      if (cloudMode.value) {
+        if (!adapter.readImageFile || !adapter.recognizeImageFile) throw new Error("当前端暂不支持云端识别")
+        const file = await adapter.readImageFile(path)
+        output = await adapter.recognizeImageFile(file)
+      } else {
+        output = await adapter.recognizeImage(path)
+      }
       if (disposed) return
       const live = findItem(path)
       if (!live) return
@@ -285,7 +332,7 @@ export default function useRecognition() {
       live.status = "done"
       live.activeTarget = output.heads.length ? 0 : "whole"
     } catch (error) {
-      console.error("本地角色识别失败:", error)
+      console.error(cloudMode.value ? "云端角色识别失败:" : "本地角色识别失败:", error)
       const live = findItem(path)
       if (live) {
         live.error = messageOf(error)
@@ -434,6 +481,10 @@ export default function useRecognition() {
   const recognizeAll = async () => {
     if (!supported || batchRunning.value || scanning.value) return
     if (!items.value.length) return
+    if (cloudMode.value) {
+      toast.warning("云端识别仅供试用，暂不支持文件夹批量识别，请切换到本地推理")
+      return
+    }
     if (!(await ensureModelReady())) {
       toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
       return
@@ -519,6 +570,11 @@ export default function useRecognition() {
   return {
     adapter,
     supported,
+    inferenceMode,
+    cloudAvailable,
+    cloudMode,
+    ready,
+    toggleInferenceMode,
     modelStatus,
     modelReady,
     busy,

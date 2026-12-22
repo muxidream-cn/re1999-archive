@@ -1,19 +1,30 @@
+import {
+  recognizeCloudImage,
+  type RecognitionAdapter,
+  type RecognitionImageRequest,
+  type RecognitionModelEvent,
+  type RecognitionModelStatus,
+  type RecognitionResult,
+  type RecognitionScanResult,
+  type RecognitionVersionList,
+} from "@app/core/adapters/recognition"
 import { convertFileSrc, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { appLocalDataDir, join } from "@tauri-apps/api/path"
 import { getCurrentWebview } from "@tauri-apps/api/webview"
 import { open } from "@tauri-apps/plugin-dialog"
 
-import type {
-  RecognitionAdapter,
-  RecognitionModelEvent,
-  RecognitionModelStatus,
-  RecognitionResult,
-  RecognitionScanResult,
-  RecognitionVersionList,
-} from "@app/core/adapters/recognition"
-
 const IMAGE_FILTERS = [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] }]
+
+/**
+ * 从路径取文件名
+ * @param path 本地文件路径
+ */
+const fileNameOf = (path: string) => {
+  const normalized = path.replace(/\\/g, "/")
+  const index = normalized.lastIndexOf("/")
+  return index < 0 ? normalized : normalized.slice(index + 1)
+}
 
 /**
  * Windows 端本地角色识别适配器
@@ -90,4 +101,10 @@ export const createWindowsRecognitionAdapter = (): RecognitionAdapter => ({
   },
   recognizeImage: (path, topK) => invoke<RecognitionResult>("recognize_local_image", { path, topK }),
   recognizeCrop: () => Promise.reject(new Error("Windows 端使用本地整图识别，不上传裁切头像")),
+  // 切换云端识别时读取本地图片原始字节并上传到 /wallpaper/recognition
+  readImageFile: async (path): Promise<RecognitionImageRequest> => {
+    const buffer = await invoke<ArrayBuffer>("read_recognition_image_file", { path })
+    return { fileName: fileNameOf(path), bytes: new Uint8Array(buffer) }
+  },
+  recognizeImageFile: (request, topK) => recognizeCloudImage(request, topK),
 })

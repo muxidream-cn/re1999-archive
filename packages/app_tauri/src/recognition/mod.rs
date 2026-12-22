@@ -25,6 +25,7 @@ pub use model_store::RecognitionManager;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+use tauri::ipc::Response;
 use tauri::{AppHandle, Manager as _, State};
 
 use crate::recognition::config::{
@@ -271,6 +272,18 @@ pub async fn scan_recognition_images(
     tokio::task::spawn_blocking(move || scan_images_in_dir(&directory, recursive))
         .await
         .map_err(|e| format!("扫描图片目录任务异常：{e}"))?
+}
+
+/// 读取本地图片原始字节：供前端切换云端识别时上传到服务端（不经过推理引擎）
+#[tauri::command]
+pub async fn read_recognition_image_file(path: String) -> Result<Response, String> {
+    let image_path = validate_image_path(&path)?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        std::fs::read(&image_path).map_err(|e| format!("读取图片文件失败：{e}"))
+    })
+    .await
+    .map_err(|e| format!("读取图片任务异常：{e}"))??;
+    Ok(Response::new(bytes))
 }
 
 /// 识别本地图片：返回头部框、每个头的 Top-K 候选与整图兜底候选

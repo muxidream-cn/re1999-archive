@@ -3,6 +3,7 @@
     <div>
       <Toaster position="bottom-right" />
       <Live2DDownloadOverlay />
+      <CloseBehaviorDialog v-model:open="closeDialogOpen" />
       <div id="app-container">
         <AppSidebar />
       </div>
@@ -11,10 +12,11 @@
 </template>
 
 <script setup lang="ts">
-import { getCurrentInstance, onBeforeUnmount, onMounted } from "vue"
+import { getCurrentInstance, onBeforeUnmount, onMounted, shallowRef } from "vue"
 import { useRouter } from "vue-router"
 
-import { subscribeAppNavigate, subscribeAppSuspended } from "@app/core/adapters/appWindow"
+import { subscribeAppCloseRequested, subscribeAppNavigate, subscribeAppSuspended } from "@app/core/adapters/appWindow"
+import CloseBehaviorDialog from "@app/core/components/custom/CloseBehaviorDialog.vue"
 import AppContextMenu from "@app/core/components/custom/context-menu/AppContextMenu.vue"
 import { initUpdateDialog } from "@app/core/components/custom/updater"
 import AppSidebar from "@app/core/components/sidebar/Index.vue"
@@ -37,11 +39,20 @@ void autoStartLive2DPet()
 initUpdateDialog(getCurrentInstance()?.appContext)
 
 const router = useRouter()
+const closeDialogOpen = shallowRef(false)
+let unlistenCloseRequested: (() => void) | null = null
 let unlistenNavigate: (() => void) | null = null
 let unlistenSuspended: (() => void) | null = null
 
-// 托盘菜单跳转与主窗口挂起（隐藏到托盘 / 最小化时释放渲染性能）
+// 托盘菜单跳转、关闭询问与主窗口挂起（隐藏到托盘 / 最小化时释放渲染性能）
 onMounted(async () => {
+  try {
+    unlistenCloseRequested = await subscribeAppCloseRequested(() => {
+      closeDialogOpen.value = true
+    })
+  } catch (error) {
+    console.warn("初始化主窗口关闭询问订阅失败", error)
+  }
   try {
     unlistenNavigate = await subscribeAppNavigate((path) => {
       void router.push(path)
@@ -53,6 +64,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  unlistenCloseRequested?.()
+  unlistenCloseRequested = null
   unlistenNavigate?.()
   unlistenNavigate = null
   unlistenSuspended?.()

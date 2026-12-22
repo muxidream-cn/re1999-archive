@@ -26,6 +26,7 @@ export const wallpaper = {
   list: "/wallpaper/list",
   search: "/wallpaper/search",
   searchByKeyword: "/wallpaper/search-keyword",
+  recognition: "/wallpaper/recognition",
 } as const
 
 /** 页面相关 */

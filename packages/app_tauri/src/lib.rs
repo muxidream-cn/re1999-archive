@@ -140,6 +140,8 @@ pub fn run() {
         live2d_pet::set_live2d_pet_mouse_follow,
         live2d_pet::close_live2d_pet,
         app_tray::set_app_close_behavior,
+        app_tray::set_app_close_ask,
+        app_tray::confirm_app_close,
         app_tray::set_live2d_resource_root,
         recognition::get_recognition_model_status,
         recognition::install_recognition_models,
@@ -152,6 +154,7 @@ pub fn run() {
         recognition::set_recognition_resource_root,
         recognition::open_recognition_resource_folder,
         recognition::recognize_local_image,
+        recognition::read_recognition_image_file,
         recognition::scan_recognition_images
     ]);
 
@@ -184,6 +187,7 @@ pub fn run() {
         recognition::set_recognition_resource_root,
         recognition::open_recognition_resource_folder,
         recognition::recognize_local_image,
+        recognition::read_recognition_image_file,
         recognition::scan_recognition_images
     ]);
 

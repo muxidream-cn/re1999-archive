@@ -35,6 +35,7 @@ const pendingDeleteVersion = ref("")
 const manualHelpOpen = ref(false)
 const deletingVersion = ref("")
 const applyingVersion = ref("")
+const applyingLocalOnly = ref(false)
 const applyState = ref("")
 const applyError = ref("")
 const cancelRequested = ref(false)
@@ -99,7 +100,7 @@ const applyStageLabel = computed(() => {
     case "importing":
       return "正在切换模型版本"
     default:
-      return "准备中"
+      return "正在处理"
   }
 })
 
@@ -254,15 +255,16 @@ const cancelApply = async () => {
 }
 
 /**
- * 下载/切换到指定版本（卡片右侧下载按钮直接触发）
+ * 下载/切换到指定版本（点击版本卡片触发）
  * @param item 目标版本信息
  */
 const applyVersionItem = async (item: RecognitionVersionInfo) => {
-  if (busy.value || item.active) return
+  if (busy.value || item.active || pendingDeleteVersion.value === item.version) return
   const version = item.version
   const wasInstalled = item.installed
   pendingDeleteVersion.value = ""
   applyingVersion.value = version
+  applyingLocalOnly.value = wasInstalled
   applyState.value = "downloading"
   applyError.value = ""
   cancelRequested.value = false
@@ -290,6 +292,7 @@ const applyVersionItem = async (item: RecognitionVersionInfo) => {
   } finally {
     if (!disposed) {
       applyingVersion.value = ""
+      applyingLocalOnly.value = false
       applyState.value = ""
       cancelRequested.value = false
     }
@@ -333,6 +336,8 @@ const openGithub = async () => {
 const handleModelEvent = (event: RecognitionModelEvent) => {
   if (disposed || !applyingVersion.value) return
   if (event.state === "downloading" || event.state === "verifying" || event.state === "importing") {
+    // 本地离线切换只发 importing，收到 downloading 说明确实在下载，需展示进度
+    if (event.state === "downloading") applyingLocalOnly.value = false
     applyState.value = event.state
     progressFile.value = event.currentFile
     progressDownloaded.value = event.downloadedBytes
@@ -412,7 +417,7 @@ onBeforeUnmount(() => {
             </Button>
           </div>
 
-          <div v-if="applying" class="border-primary/30 bg-primary/5 flex flex-col gap-2 rounded-xl border p-3 text-left">
+          <div v-if="applying && !applyingLocalOnly" class="border-primary/30 bg-primary/5 flex flex-col gap-2 rounded-xl border p-3 text-left">
             <div class="flex items-center justify-between gap-2 text-xs">
               <span class="flex items-center gap-1.5 font-medium">
                 <Loader class="text-primary size-3.5 animate-spin" />
@@ -423,7 +428,6 @@ onBeforeUnmount(() => {
             <Progress :model-value="progressPercent" class="h-2" />
             <div class="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span v-if="progressFile" class="max-w-full truncate font-mono" :title="progressFile">{{ progressFile }}</span>
-              <span v-else>准备中…</span>
               <span class="tabular-nums">
                 {{ formatBytes(progressDownloaded) }}<template v-if="progressTotal > 0"> / {{ formatBytes(progressTotal) }}</template>
                 <template v-if="progressFilesTotal"> · {{ progressFilesCompleted }}/{{ progressFilesTotal }} 个文件</template>
@@ -488,7 +492,16 @@ onBeforeUnmount(() => {
               v-for="item in versions"
               :key="item.version"
               class="border-border/60 bg-muted/20 flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors"
-              :class="{ 'border-primary/60 bg-primary/10': item.active }"
+              :class="{
+                'border-primary/60 bg-primary/10': item.active,
+                'hover:border-primary/40 hover:bg-muted/40 cursor-pointer': !item.active && !busy && pendingDeleteVersion !== item.version,
+              }"
+              role="button"
+              :tabindex="item.active || busy || pendingDeleteVersion === item.version ? -1 : 0"
+              :aria-label="item.active ? `当前使用 v${item.version}` : item.installed ? `切换到 v${item.version}` : `下载并切换到 v${item.version}`"
+              @click="applyVersionItem(item)"
+              @keydown.enter.self.prevent="applyVersionItem(item)"
+              @keydown.space.self.prevent="applyVersionItem(item)"
             >
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0 flex-1 text-left">
@@ -523,35 +536,22 @@ onBeforeUnmount(() => {
                       size="sm"
                       class="bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-700"
                       :disabled="busy"
-                      @click="confirmDelete(item)"
+                      @click.stop="confirmDelete(item)"
                     >
                       <Loader v-if="deletingVersion === item.version" class="size-3.5 animate-spin" />
                       <Trash2 v-else class="size-3.5" />
                       {{ item.modelShared ? "确认删除" : "全删（含模型）" }}
                     </Button>
-                    <Button variant="ghost" size="sm" :disabled="!!deletingVersion" @click="pendingDeleteVersion = ''"> 取消 </Button>
+                    <Button variant="ghost" size="sm" :disabled="!!deletingVersion" @click.stop="pendingDeleteVersion = ''"> 取消 </Button>
                   </template>
                   <template v-else>
-                    <Button
-                      v-if="!item.active"
-                      variant="default"
-                      size="icon-sm"
-                      class="text-white"
-                      :disabled="busy"
-                      :aria-label="item.installed ? '切换到该版本' : '下载该版本'"
-                      :title="item.installed ? '切换到本地已安装版本' : '下载并切换到该版本'"
-                      @click="applyVersionItem(item)"
-                    >
-                      <Loader v-if="applyingVersion === item.version" class="size-3.5 animate-spin" />
-                      <Download v-else class="size-3.5" />
-                    </Button>
                     <Button
                       v-if="item.installed"
                       variant="outline"
                       size="icon-sm"
                       aria-label="打开本地模型文件夹"
                       title="打开该版本模型所在的本地文件夹"
-                      @click="openVersionFolder(item)"
+                      @click.stop="openVersionFolder(item)"
                     >
                       <FolderOpen class="size-3.5" />
                     </Button>
@@ -563,7 +563,7 @@ onBeforeUnmount(() => {
                       :disabled="busy"
                       aria-label="删除本地版本"
                       :title="item.modelShared ? '删除该版本（识别模型仍被其他版本引用，仅删除向量文件）' : '删除该版本（含识别模型）'"
-                      @click="requestDelete(item)"
+                      @click.stop="requestDelete(item)"
                     >
                       <Trash2 class="size-3.5" />
                     </Button>
