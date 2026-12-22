@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from "vue"
 import { toast } from "vue-sonner"
 
 import {
@@ -14,6 +14,20 @@ import useSettings from "@app/core/hooks/useSettings"
 /** 支持的本地图片扩展名（与 Rust 侧校验一致） */
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "bmp", "gif"])
 
+/** 识别条目状态 */
+export type RecognitionItemStatus = "idle" | "loading" | "done" | "error"
+
+/** 识别列表中的单张图片 */
+export interface RecognitionItem {
+  path: string
+  relPath: string
+  previewUrl: string
+  status: RecognitionItemStatus
+  result: RecognitionResult | null
+  error: string | null
+  activeTarget: number | "whole"
+}
+
 /**
  * 从路径取文件名
  * @param path 本地文件路径
@@ -25,6 +39,15 @@ const fileNameOf = (path: string) => {
 }
 
 /**
+ * 取扩展名（小写）
+ * @param path 本地文件路径
+ */
+const extensionOf = (path: string) => {
+  const index = path.lastIndexOf(".")
+  return index < 0 ? "" : path.slice(index + 1).toLowerCase()
+}
+
+/**
  * 错误对象转可展示文案
  * @param error 捕获到的异常
  */
@@ -33,7 +56,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /**
  * 角色识别测试页的页级状态与副作用
  * - 模型资源管理（状态查询、订阅下载进度、下载/删除，版本管理在设置页）
- * - 本地图片选择与拖入、识别请求（防重复触发）
+ * - 图片条目列表：单图选择/拖入自动识别，或选择目录批量扫描与顺序识别
  * - 实时角色名映射（离线或接口失败时，界面只显示角色编号）
  */
 export default function useRecognition() {
@@ -41,15 +64,22 @@ export default function useRecognition() {
   const supported = adapter.supported
   const settings = useSettings()
 
-  const modelStatus = ref<RecognitionModelStatus | null>(null)
+  const modelStatus = shallowRef<RecognitionModelStatus | null>(null)
   const pendingAction = ref(false)
   const dragActive = ref(false)
-  const selectedPath = ref<string | null>(null)
-  const previewUrl = ref("")
-  const recognizing = ref(false)
-  const result = shallowRef<RecognitionResult | null>(null)
-  /** 当前查看的候选来源：头部编号或整图兜底 */
-  const activeTarget = ref<number | "whole">(0)
+  /** 图片条目列表（单图或目录扫描后的批量列表；列表整体替换，条目内部浅响应） */
+  const items = shallowRef<RecognitionItem[]>([])
+  /** 当前选中的条目路径 */
+  const selectedPathValue = ref<string | null>(null)
+  const batchRunning = ref(false)
+  const stopRequested = ref(false)
+
+  /** 批量识别目录与扫描状态 */
+  const directoryPath = ref("")
+  const recursive = ref(true)
+  const scanning = ref(false)
+  const scanError = ref("")
+  const scanTruncated = ref(false)
 
   const roleNameMap = ref<Map<number, string>>(new Map())
   const rolesLoading = ref(false)
@@ -61,8 +91,34 @@ export default function useRecognition() {
 
   const modelReady = computed(() => modelStatus.value?.installed === true && modelStatus.value.state === "ready")
   const busy = computed(() => pendingAction.value || isRecognitionModelBusy(modelStatus.value))
-  const previewFileName = computed(() => (selectedPath.value ? fileNameOf(selectedPath.value) : ""))
-  const canRecognize = computed(() => supported && modelReady.value && !!selectedPath.value && !recognizing.value && !busy.value)
+
+  const selectedItem = computed(() => {
+    const path = selectedPathValue.value
+    if (!path) return null
+    return items.value.find((item) => item.path === path) ?? null
+  })
+  const selectedPath = computed(() => selectedItem.value?.path ?? null)
+  const previewUrl = computed(() => selectedItem.value?.previewUrl ?? "")
+  const previewFileName = computed(() => (selectedItem.value ? selectedItem.value.relPath || fileNameOf(selectedItem.value.path) : ""))
+  const result = computed(() => selectedItem.value?.result ?? null)
+  const activeTarget = computed<number | "whole">(() => selectedItem.value?.activeTarget ?? 0)
+  const recognizing = computed(() => selectedItem.value?.status === "loading")
+  const canRecognize = computed(
+    () =>
+      supported &&
+      modelReady.value &&
+      !!selectedItem.value &&
+      selectedItem.value.status !== "loading" &&
+      !batchRunning.value &&
+      !busy.value &&
+      !scanning.value
+  )
+
+  const completedCount = computed(() => items.value.filter((item) => item.status === "done" || item.status === "error").length)
+  const batchProgressPercent = computed(() => {
+    const total = items.value.length
+    return total ? Math.round((completedCount.value / total) * 100) : 0
+  })
 
   /** 模型安装进度百分比（0-100） */
   const progressPercent = computed(() => {
@@ -76,6 +132,26 @@ export default function useRecognition() {
     if (!status.totalBytes) return 0
     return Math.min(100, (status.downloadedBytes / status.totalBytes) * 100)
   })
+
+  const findItem = (path: string) => items.value.find((item) => item.path === path) ?? null
+
+  const createItem = (path: string, relPath: string): RecognitionItem =>
+    shallowReactive<RecognitionItem>({
+      path,
+      relPath,
+      previewUrl: adapter.getImagePreviewUrl(path),
+      status: "idle",
+      result: null,
+      error: null,
+      activeTarget: 0,
+    })
+
+  /** 确保模型状态已加载且就绪（首次进入页面即拖入图片时避免状态尚未拉取） */
+  const ensureModelReady = async () => {
+    if (modelReady.value) return true
+    await refreshModelStatus()
+    return modelReady.value
+  }
 
   const refreshModelStatus = async () => {
     try {
@@ -163,7 +239,12 @@ export default function useRecognition() {
       const status = await adapter.removeModel()
       if (disposed) return
       modelStatus.value = status
-      result.value = null
+      for (const item of items.value) {
+        item.result = null
+        item.error = null
+        item.status = "idle"
+        item.activeTarget = 0
+      }
     } catch (error) {
       console.error("删除角色识别模型失败:", error)
       toast.error(messageOf(error))
@@ -173,16 +254,70 @@ export default function useRecognition() {
     }
   }
 
+  /** 请求停止进行中的批量识别（在当前图片完成后生效） */
+  const stopBatch = () => {
+    if (batchRunning.value) stopRequested.value = true
+  }
+
+  /**
+   * 识别单个条目
+   * @param path 图片路径
+   * @param options 识别选项
+   * @param options.batch 是否为批量流程（批量中单张失败不弹 toast，避免刷屏）
+   */
+  const recognizeItem = async (path: string, options?: { batch?: boolean }): Promise<void> => {
+    if (!supported) return
+    const batch = options?.batch === true
+    const item = findItem(path)
+    if (!item || item.status === "loading") return
+    if (!modelReady.value) {
+      if (!batch) toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      return
+    }
+    item.status = "loading"
+    item.error = null
+    try {
+      const output = await adapter.recognizeImage(path)
+      if (disposed) return
+      const live = findItem(path)
+      if (!live) return
+      live.result = output
+      live.status = "done"
+      live.activeTarget = output.heads.length ? 0 : "whole"
+    } catch (error) {
+      console.error("本地角色识别失败:", error)
+      const live = findItem(path)
+      if (live) {
+        live.error = messageOf(error)
+        live.status = "error"
+      }
+      if (!batch) toast.error(messageOf(error))
+    }
+  }
+
+  /**
+   * 对新置入的图片自动触发识别（模型未就绪时先刷新状态，仍未就绪给出提示）
+   * @param path 图片路径
+   */
+  const autoRecognize = async (path: string) => {
+    if (!(await ensureModelReady())) {
+      toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      return
+    }
+    await recognizeItem(path)
+  }
+
   const selectImage = (path: string) => {
-    const extension = path.toLowerCase().slice(path.lastIndexOf(".") + 1)
-    if (!ALLOWED_IMAGE_EXTENSIONS.has(extension)) {
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(extensionOf(path))) {
       toast.error("仅支持 png / jpg / jpeg / webp / bmp / gif 图片")
       return
     }
-    selectedPath.value = path
-    previewUrl.value = adapter.getImagePreviewUrl(path)
-    result.value = null
-    activeTarget.value = 0
+    // 单图替换当前列表：先停止进行中的批量任务
+    if (batchRunning.value) stopBatch()
+    items.value = [createItem(path, fileNameOf(path))]
+    selectedPathValue.value = path
+    scanError.value = ""
+    void autoRecognize(path)
   }
 
   const pickImage = async () => {
@@ -198,47 +333,134 @@ export default function useRecognition() {
 
   const handleDrop = (paths: string[]) => {
     if (!paths.length) return
-    const imagePath = paths.find((path) => {
-      const extension = path.toLowerCase().slice(path.lastIndexOf(".") + 1)
-      return ALLOWED_IMAGE_EXTENSIONS.has(extension)
-    })
-    if (!imagePath) {
-      toast.error("拖入的文件不是受支持的图片（png / jpg / jpeg / webp / bmp / gif）")
+    const imagePath = paths.find((path) => ALLOWED_IMAGE_EXTENSIONS.has(extensionOf(path)))
+    if (imagePath) {
+      selectImage(imagePath)
       return
     }
-    selectImage(imagePath)
+    // 非图片：尝试作为文件夹扫描（支持直接拖入文件夹），扫描完成后自动识别第一张
+    if (scanning.value) return
+    directoryPath.value = paths[0]
+    scanTruncated.value = false
+    scanError.value = ""
+    void (async () => {
+      await scanDirectory()
+      if (disposed) return
+      const first = items.value[0]
+      if (first) void autoRecognize(first.path)
+    })()
   }
 
-  const recognize = async () => {
-    if (recognizing.value) return
-    if (!modelReady.value) {
-      toast.warning("请先完成模型资源的下载")
+  /** 扫描当前 directoryPath 下的图片 */
+  const scanDirectory = async (): Promise<void> => {
+    if (!supported) return
+    const target = directoryPath.value.trim()
+    if (!target) {
+      scanError.value = "请先选择图片文件夹"
       return
     }
-    if (!selectedPath.value) {
+    if (scanning.value) return
+    if (batchRunning.value) stopBatch()
+    scanning.value = true
+    scanError.value = ""
+    try {
+      const scanResult = await adapter.scanImages(target, { recursive: recursive.value })
+      if (disposed) return
+      directoryPath.value = scanResult.dir || target
+      scanTruncated.value = scanResult.truncated
+      items.value = scanResult.images.map((image) => createItem(image.path, image.relPath))
+      selectedPathValue.value = items.value[0]?.path ?? null
+      if (!items.value.length) {
+        scanError.value = "文件夹内没有找到图片（png / jpg / jpeg / webp / bmp / gif）"
+      }
+    } catch (error) {
+      console.error("扫描图片文件夹失败:", error)
+      if (disposed) return
+      scanError.value = messageOf(error)
+      toast.error(scanError.value)
+      items.value = []
+      selectedPathValue.value = null
+      scanTruncated.value = false
+    } finally {
+      if (!disposed) scanning.value = false
+    }
+  }
+
+  /** 选择系统文件夹并立即扫描 */
+  const pickImageDirectory = async () => {
+    if (!supported || scanning.value) return
+    try {
+      const selected = await adapter.pickImageDirectory()
+      if (!selected) return
+      directoryPath.value = selected
+      await scanDirectory()
+    } catch (error) {
+      console.error("选择图片文件夹失败:", error)
+      toast.error(messageOf(error))
+    }
+  }
+
+  /**
+   * 选中条目：未识别/失败且模型就绪时立即识别
+   * @param path 图片路径
+   */
+  const selectItem = (path: string) => {
+    if (!findItem(path)) return
+    selectedPathValue.value = path
+    if (batchRunning.value) return
+    const item = findItem(path)
+    if (item && item.status !== "loading" && item.status !== "done") void autoRecognize(path)
+  }
+
+  /**
+   * 识别当前选中图片（重新识别/失败重试）
+   * @param path 待识别图片路径，默认当前选中项
+   */
+  const recognize = async (path?: string) => {
+    if (batchRunning.value) return
+    const target = path ?? selectedPath.value
+    if (!target) {
       toast.warning("请先选择要识别的图片")
       return
     }
-    recognizing.value = true
+    if (!(await ensureModelReady())) {
+      toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      return
+    }
+    await recognizeItem(target)
+  }
+
+  /** 顺序识别全部图片：跳过已完成与识别中，单张失败不中断 */
+  const recognizeAll = async () => {
+    if (!supported || batchRunning.value || scanning.value) return
+    if (!items.value.length) return
+    if (!(await ensureModelReady())) {
+      toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      return
+    }
+    batchRunning.value = true
+    stopRequested.value = false
     try {
-      const output = await adapter.recognizeImage(selectedPath.value)
-      if (disposed) return
-      result.value = output
-      activeTarget.value = output.heads.length ? 0 : "whole"
-    } catch (error) {
-      console.error("本地角色识别失败:", error)
-      toast.error(messageOf(error))
+      for (const item of [...items.value]) {
+        if (stopRequested.value || disposed) break
+        const live = findItem(item.path)
+        if (!live || live.status === "done" || live.status === "loading") continue
+        await recognizeItem(item.path, { batch: true })
+      }
     } finally {
-      if (!disposed) recognizing.value = false
+      batchRunning.value = false
+      stopRequested.value = false
     }
   }
 
   const selectHead = (headIndex: number) => {
-    activeTarget.value = headIndex
+    const item = selectedItem.value
+    if (item) item.activeTarget = headIndex
   }
 
   const selectTarget = (target: number | "whole") => {
-    activeTarget.value = target
+    const item = selectedItem.value
+    if (item) item.activeTarget = target
   }
 
   const init = async () => {
@@ -287,6 +509,7 @@ export default function useRecognition() {
 
   onBeforeUnmount(() => {
     disposed = true
+    stopRequested.value = true
     unsubscribeModel?.()
     unsubscribeModel = null
     unsubscribeDrag?.()
@@ -302,7 +525,9 @@ export default function useRecognition() {
     pendingAction,
     progressPercent,
     dragActive,
+    items,
     selectedPath,
+    selectedItem,
     previewFileName,
     previewUrl,
     recognizing,
@@ -312,12 +537,26 @@ export default function useRecognition() {
     rolesLoading,
     rolesError,
     canRecognize,
+    batchRunning,
+    stopRequested,
+    completedCount,
+    batchProgressPercent,
+    directoryPath,
+    recursive,
+    scanning,
+    scanError,
+    scanTruncated,
     refreshModelStatus,
     installModel,
     cancelInstall,
     removeModel,
     pickImage,
+    pickImageDirectory,
+    scanDirectory,
+    recognizeAll,
     recognize,
+    stopBatch,
+    selectItem,
     selectHead,
     selectTarget,
   }

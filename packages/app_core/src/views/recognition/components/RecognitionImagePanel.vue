@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ImagePlus, Info, Loader, Play, RefreshCcw, ScanFace } from "@lucide/vue"
+import { ImagePlus, Info, Loader, RefreshCcw, ScanFace } from "@lucide/vue"
 import { computed, type CSSProperties } from "vue"
 
 import { cn } from "@app/core/lib/utils"
@@ -9,12 +9,15 @@ import { Button } from "@shadcn/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@shadcn/ui/card"
 
 import type { RecognitionResult } from "@app/core/adapters/recognition"
+import type { RecognitionItemStatus } from "@app/core/hooks/useRecognition"
 
 const props = defineProps<{
   previewUrl: string
   fileName: string
   dragActive: boolean
   recognizing: boolean
+  itemStatus: RecognitionItemStatus
+  itemError: string | null
   result: RecognitionResult | null
   activeTarget: number | "whole"
   canRecognize: boolean
@@ -38,6 +41,7 @@ const boxStyle = (bbox: [number, number, number, number]): CSSProperties => ({
 })
 
 const hasImage = computed(() => Boolean(props.previewUrl))
+const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "error")
 </script>
 
 <template>
@@ -49,18 +53,17 @@ const hasImage = computed(() => Boolean(props.previewUrl))
             <ScanFace class="text-primary size-4" />
             图片与检测框
           </CardTitle>
-          <CardDescription>选择或拖入本地图片；识别后点击检测框可切换查看不同头部的候选。</CardDescription>
+          <CardDescription>选择、拖入或从顶部缩略图选择图片后会自动识别；识别后点击检测框可切换查看不同头部的候选。</CardDescription>
         </div>
         <div v-if="hasImage" class="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" :disabled="recognizing" @click="emit('pick')">
             <ImagePlus />
             更换图片
           </Button>
-          <Button size="sm" :disabled="!canRecognize" @click="emit('recognize')">
+          <Button v-if="showRetry" size="sm" :disabled="!canRecognize" @click="emit('recognize')">
             <Loader v-if="recognizing" class="animate-spin" />
-            <RefreshCcw v-else-if="result" />
-            <Play v-else />
-            {{ result ? "重新识别" : "开始识别" }}
+            <RefreshCcw v-else />
+            {{ recognizing ? "识别中…" : "重新识别" }}
           </Button>
         </div>
       </div>
@@ -80,7 +83,7 @@ const hasImage = computed(() => Boolean(props.previewUrl))
         </div>
         <div class="flex flex-col gap-1">
           <p class="text-sm font-medium">{{ dragActive ? "松开鼠标以载入图片" : "将图片拖到这里，或点击下方按钮选择" }}</p>
-          <p class="text-muted-foreground text-xs">支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 100 MB；识别全程在本地完成，不上传图片。</p>
+          <p class="text-muted-foreground text-xs">支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 100 MB；置入后自动识别，全程在本地完成。</p>
         </div>
         <Button size="lg" class="mt-1" @click="emit('pick')">
           <ImagePlus />
@@ -123,9 +126,14 @@ const hasImage = computed(() => Boolean(props.previewUrl))
             <Badge variant="secondary" class="font-mono">{{ result.width }} × {{ result.height }}</Badge>
             <Badge variant="outline">检测到 {{ result.nHeads }} 个头</Badge>
           </template>
-          <span v-else-if="!recognizing">点击右上角“开始识别”进行本地推理；首次加载模型约需数秒。</span>
+          <span v-else-if="!recognizing && !itemError">置入图片后会自动进行本地识别；首次加载模型约需数秒。</span>
         </div>
-        <Alert v-if="result && result.nHeads === 0">
+        <Alert v-if="itemError" variant="destructive">
+          <Info />
+          <AlertTitle>识别失败</AlertTitle>
+          <AlertDescription>{{ itemError }}</AlertDescription>
+        </Alert>
+        <Alert v-else-if="result && result.nHeads === 0">
           <Info />
           <AlertTitle>未检测到头部</AlertTitle>
           <AlertDescription>已使用整图兜底识别。无脸图、远景或非人形角色可能无法可靠识别。</AlertDescription>
@@ -135,10 +143,5 @@ const hasImage = computed(() => Boolean(props.previewUrl))
         </p>
       </template>
     </CardContent>
-
-    <CardFooter class="text-muted-foreground border-t text-[11px]">
-      <Info class="size-3.5" />
-      所有推理在本机 CPU 上完成，图片不会上传到服务器。
-    </CardFooter>
   </Card>
 </template>

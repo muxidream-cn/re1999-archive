@@ -151,7 +151,8 @@ pub fn run() {
         recognition::get_recognition_default_resource_path,
         recognition::set_recognition_resource_root,
         recognition::open_recognition_resource_folder,
-        recognition::recognize_local_image
+        recognition::recognize_local_image,
+        recognition::scan_recognition_images
     ]);
 
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
@@ -182,7 +183,8 @@ pub fn run() {
         recognition::get_recognition_default_resource_path,
         recognition::set_recognition_resource_root,
         recognition::open_recognition_resource_folder,
-        recognition::recognize_local_image
+        recognition::recognize_local_image,
+        recognition::scan_recognition_images
     ]);
 
     builder

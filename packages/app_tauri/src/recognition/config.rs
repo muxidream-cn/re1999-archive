@@ -68,6 +68,8 @@ pub const ORT_INTRA_THREADS: usize = 4;
 pub const MAX_IMAGE_BYTES: u64 = 100 * 1024 * 1024;
 /// 允许识别的图片扩展名（小写）
 pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+/// 批量识别目录扫描上限（超出时截断并提示）
+pub const MAX_SCAN_IMAGES: usize = 3000;
 
 /// 当前生效的模型清单地址（环境变量优先于默认常量）
 pub fn manifest_url() -> String {

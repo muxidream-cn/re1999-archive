@@ -243,3 +243,25 @@ pub struct RecognitionResult {
     pub whole_candidates: Vec<RecognitionCandidate>,
     pub heads: Vec<RecognitionHead>,
 }
+
+/// 目录扫描到的单张图片
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecognitionScanImage {
+    /// 图片绝对路径
+    pub path: String,
+    /// 相对于所选目录的路径（统一使用 `/` 分隔）
+    pub rel_path: String,
+}
+
+/// 目录扫描结果
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecognitionScanResult {
+    /// 所选目录
+    pub dir: String,
+    /// 扫描到的图片列表（按相对路径排序）
+    pub images: Vec<RecognitionScanImage>,
+    /// 图片数量超过上限被截断
+    pub truncated: bool,
+}

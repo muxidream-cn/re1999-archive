@@ -145,6 +145,24 @@ export interface RecognitionModelEventHandlers {
   onEvent: (event: RecognitionModelEvent) => void
 }
 
+/** 目录扫描到的单张图片 */
+export interface RecognitionScanImage {
+  /** 图片绝对路径 */
+  path: string
+  /** 相对于所选目录的路径（统一用 `/` 分隔） */
+  relPath: string
+}
+
+/** 目录扫描结果 */
+export interface RecognitionScanResult {
+  /** 所选目录 */
+  dir: string
+  /** 扫描到的图片列表（按相对路径排序） */
+  images: RecognitionScanImage[]
+  /** 图片数量超过上限被截断 */
+  truncated: boolean
+}
+
 /** 拖入图片回调 */
 export interface RecognitionImageDragHandlers {
   /** 拖入悬停状态变化 */
@@ -197,6 +215,10 @@ export interface RecognitionAdapter {
   setResourceRoot: (root: string) => Promise<void>
   /** 选择本地图片 */
   pickImagePath: () => Promise<string | null>
+  /** 选择批量识别的图片文件夹 */
+  pickImageDirectory: () => Promise<string | null>
+  /** 扫描文件夹内受支持的图片（默认递归子文件夹） */
+  scanImages: (directory: string, options?: { recursive?: boolean }) => Promise<RecognitionScanResult>
   /** 把本地图片路径转换为 WebView 可加载的预览地址 */
   getImagePreviewUrl: (path: string) => string
   /** 订阅图片拖入事件 */

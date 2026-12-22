@@ -22,13 +22,17 @@ mod types;
 
 pub use model_store::RecognitionManager;
 
-use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager as _, State};
 
-use crate::recognition::config::{DEFAULT_TOP_K, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES};
+use crate::recognition::config::{
+    DEFAULT_TOP_K, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_SCAN_IMAGES,
+};
 use crate::recognition::types::{
-    RecognitionModelStatus, RecognitionResult, RecognitionVersionList,
+    RecognitionModelStatus, RecognitionResult, RecognitionScanImage, RecognitionScanResult,
+    RecognitionVersionList,
 };
 
 /// 校验前端传入的本地图片路径（来自文件选择框或拖放事件）
@@ -68,10 +72,8 @@ fn validate_image_path(path: &str) -> Result<PathBuf, String> {
 
 /// 查询模型资源状态
 #[tauri::command]
-pub fn get_recognition_model_status(
-    app: AppHandle,
-    manager: State<'_, RecognitionManager>,
-) -> RecognitionModelStatus {
+pub async fn get_recognition_model_status(app: AppHandle) -> RecognitionModelStatus {
+    let manager = app.state::<RecognitionManager>();
     manager.status(&app)
 }
 
@@ -141,7 +143,7 @@ pub fn get_recognition_default_resource_path(app: AppHandle) -> Result<String, S
 
 /// 切换角色识别资源根目录（空值回退默认路径）
 #[tauri::command]
-pub fn set_recognition_resource_root(
+pub async fn set_recognition_resource_root(
     app: AppHandle,
     manager: State<'_, RecognitionManager>,
     root: String,
@@ -166,6 +168,109 @@ pub fn open_recognition_resource_folder(app: AppHandle, root: String) -> Result<
     app.opener()
         .open_path(canonical_root.to_string_lossy().into_owned(), None::<&str>)
         .map_err(|error| format!("打开角色识别资源文件夹失败：{error}"))
+}
+
+/// 判断文件扩展名是否为受支持的图片
+fn is_image_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .map(|ext| IMAGE_EXTENSIONS.contains(&ext.as_str()))
+        .unwrap_or(false)
+}
+
+/// 扫描目录收集图片：递归遍历、按相对路径排序、超过上限截断，不跟随符号链接目录
+fn scan_images_in_dir(directory: &str, recursive: bool) -> Result<RecognitionScanResult, String> {
+    let trimmed = directory.trim();
+    if trimmed.is_empty() {
+        return Err("图片文件夹路径为空".to_string());
+    }
+    let root_path = PathBuf::from(trimmed);
+    let metadata = std::fs::metadata(&root_path)
+        .map_err(|e| format!("无法访问图片文件夹：{e}"))?;
+    if !metadata.is_dir() {
+        return Err("所选路径不是文件夹".to_string());
+    }
+    let canonical_root = std::fs::canonicalize(&root_path)
+        .map_err(|e| format!("解析图片文件夹失败：{e}"))?;
+
+    let mut found: Vec<RecognitionScanImage> = Vec::new();
+    let mut truncated = false;
+    let mut queue: VecDeque<PathBuf> = VecDeque::new();
+    queue.push_back(canonical_root.clone());
+    'traverse: while let Some(dir) = queue.pop_front() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|item| item.path()))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let file_type = match std::fs::symlink_metadata(&path) {
+                Ok(meta) => meta.file_type(),
+                Err(_) => continue,
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                if recursive {
+                    queue.push_back(path);
+                }
+                continue;
+            }
+            if !file_type.is_file() || !is_image_file(&path) {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(&canonical_root)
+                .map(|value| value.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                });
+            found.push(RecognitionScanImage {
+                path: path.to_string_lossy().into_owned(),
+                rel_path: rel,
+            });
+            // 超出上限立即停止遍历，避免扫描超大目录时长时间占用资源
+            if found.len() > MAX_SCAN_IMAGES {
+                truncated = true;
+                break 'traverse;
+            }
+        }
+    }
+
+    found.sort_by(|a, b| {
+        a.rel_path
+            .to_lowercase()
+            .cmp(&b.rel_path.to_lowercase())
+            .then_with(|| a.rel_path.cmp(&b.rel_path))
+    });
+    if truncated {
+        found.truncate(MAX_SCAN_IMAGES);
+    }
+
+    Ok(RecognitionScanResult {
+        dir: trimmed.to_string(),
+        images: found,
+        truncated,
+    })
+}
+
+/// 扫描目录下的图片（供批量识别使用）
+#[tauri::command]
+pub async fn scan_recognition_images(
+    directory: String,
+    recursive: Option<bool>,
+) -> Result<RecognitionScanResult, String> {
+    let recursive = recursive.unwrap_or(true);
+    tokio::task::spawn_blocking(move || scan_images_in_dir(&directory, recursive))
+        .await
+        .map_err(|e| format!("扫描图片目录任务异常：{e}"))?
 }
 
 /// 识别本地图片：返回头部框、每个头的 Top-K 候选与整图兜底候选

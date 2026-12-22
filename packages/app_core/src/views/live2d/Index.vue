@@ -424,241 +424,243 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 w-full flex-col gap-3 overflow-y-auto p-1 pb-4">
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b pb-2">
-      <div class="flex min-w-0 flex-wrap items-center gap-2 text-left">
-        <span class="text-muted-foreground text-xs">当前模型</span>
-        <Select v-model="selectedModel" :disabled="listing || !models.length">
-          <SelectTrigger class="h-8 w-52" aria-label="选择 Live2D 模型">
-            <SelectValue placeholder="未发现模型" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="model in models" :key="model" :value="model">
-              <span class="flex items-center gap-1.5 font-mono">
-                <span v-if="splitModelPath(model).repo" class="text-muted-foreground text-[10px]"> {{ splitModelPath(model).repo }}/ </span>
-                <span>{{ splitModelPath(model).role }}</span>
-              </span>
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <span class="text-muted-foreground font-mono text-[11px]">{{ models.length }} 个模型</span>
-      </div>
+  <div class="h-full min-h-0 w-full max-w-full min-w-0 overflow-x-hidden overflow-y-auto">
+    <div class="flex w-full min-w-0 flex-col gap-3 p-1 pb-4">
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2 text-left">
+          <span class="text-muted-foreground text-xs">当前模型</span>
+          <Select v-model="selectedModel" :disabled="listing || !models.length">
+            <SelectTrigger class="h-8 w-52" aria-label="选择 Live2D 模型">
+              <SelectValue placeholder="未发现模型" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="model in models" :key="model" :value="model">
+                <span class="flex items-center gap-1.5 font-mono">
+                  <span v-if="splitModelPath(model).repo" class="text-muted-foreground text-[10px]"> {{ splitModelPath(model).repo }}/ </span>
+                  <span>{{ splitModelPath(model).role }}</span>
+                </span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <span class="text-muted-foreground font-mono text-[11px]">{{ models.length }} 个模型</span>
+        </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <Badge v-if="statusText" :variant="statusVariant" class="h-6 px-2.5">
-          <Loader v-if="(listing || (stageStatus === 'loading' && selectedModel)) && statusVariant !== 'destructive'" class="size-3 animate-spin" />
-          <Check v-else-if="statusVariant === 'default'" class="size-3" />
-          <CircleAlert v-else-if="statusVariant === 'destructive'" class="size-3" />
-          {{ statusText }}
-        </Badge>
-        <Button size="sm" :disabled="listing || !adapterSupported || !canDownloadRemote" :title="downloadButtonHint" @click="openDownloadDialog">
-          <Download class="size-3.5" />
-          下载模型
-        </Button>
-        <Button variant="outline" size="sm" :disabled="listing || !adapterSupported || !resourcePath.trim()" @click="loadModels()">
-          <RefreshCcw class="size-3.5" :class="{ 'animate-spin': listing }" />
-          重新扫描
-        </Button>
-        <Button variant="outline" size="sm" :disabled="petButtonDisabled || petOpening" :title="petButtonHint" @click="handleOpenDesktopPet">
-          <PawPrint class="size-3.5" />
-          {{ petOpening ? "正在打开…" : "设为桌宠" }}
-        </Button>
-      </div>
-    </div>
-
-    <Card
-      v-if="petSession"
-      class="ring-border/50 bg-card/75 flex shrink-0 flex-row items-center justify-between gap-2 border-0 px-3 py-2 ring-1 backdrop-blur-xl"
-    >
-      <div class="mr-auto flex items-center justify-between gap-2 text-sm font-medium">
-        <PawPrint class="text-primary size-4" />
-        桌宠控制
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" :variant="petSession.alwaysOnTop ? 'default' : 'outline'" title="切换桌宠窗口是否始终置顶" @click="togglePetAlwaysOnTop">
-          {{ petSession.alwaysOnTop ? "已置顶" : "置顶显示" }}
-        </Button>
-        <div class="flex items-center gap-1">
-          <Button variant="outline" size="icon-sm" title="缩小桌宠" :disabled="!previousPetScale" @click="zoomOutPet">
-            <ZoomOut class="size-3.5" />
+        <div class="flex flex-wrap items-center gap-2">
+          <Badge v-if="statusText" :variant="statusVariant" class="h-6 px-2.5">
+            <Loader v-if="(listing || (stageStatus === 'loading' && selectedModel)) && statusVariant !== 'destructive'" class="size-3 animate-spin" />
+            <Check v-else-if="statusVariant === 'default'" class="size-3" />
+            <CircleAlert v-else-if="statusVariant === 'destructive'" class="size-3" />
+            {{ statusText }}
+          </Badge>
+          <Button size="sm" :disabled="listing || !adapterSupported || !canDownloadRemote" :title="downloadButtonHint" @click="openDownloadDialog">
+            <Download class="size-3.5" />
+            下载模型
           </Button>
-          <div class="flex items-center gap-0.5" title="微调桌宠缩放百分比（50–1000），回车或失焦生效">
-            <Input
-              v-model="petScaleDraft"
-              type="number"
-              inputmode="numeric"
-              :min="LIVE2D_PET_MIN_PERCENT"
-              :max="LIVE2D_PET_MAX_PERCENT"
-              step="1"
-              aria-label="桌宠缩放百分比"
-              class="h-7 w-18 px-1 text-center font-mono text-xs"
-              @keydown.enter.prevent="commitPetScaleDraft"
-              @blur="commitPetScaleDraft"
-            />
-            <span class="text-muted-foreground font-mono text-xs">%</span>
-          </div>
-          <Button variant="outline" size="icon-sm" title="放大桌宠" :disabled="!nextPetScale" @click="zoomInPet">
-            <ZoomIn class="size-3.5" />
-          </Button>
-          <Button variant="ghost" size="icon-sm" title="重置桌宠缩放为 100%" :disabled="petScaleResetDisabled" @click="resetPetScale">
-            <RotateCcw class="size-3.5" />
-          </Button>
-        </div>
-        <Button size="sm" :variant="petSession.locked ? 'default' : 'outline'" title="锁定后不可拖动或点击模型" @click="togglePetLocked">
-          {{ petSession.locked ? "已锁定" : "锁定桌宠" }}
-        </Button>
-        <Button
-          size="sm"
-          :variant="petSession.clickThrough ? 'default' : 'outline'"
-          title="开启后鼠标操作穿透桌宠窗口，可在此处恢复鼠标交互"
-          @click="togglePetClickThrough"
-        >
-          {{ petSession.clickThrough ? "已穿透" : "鼠标穿透" }}
-        </Button>
-        <Button
-          size="sm"
-          :variant="petSession.mouseFollow ? 'default' : 'outline'"
-          title="开启后桌宠的视线与头部会跟随鼠标移动；关闭后保持正前方"
-          @click="togglePetMouseFollow"
-        >
-          {{ petSession.mouseFollow ? "已追踪鼠标" : "鼠标追踪" }}
-        </Button>
-        <Button variant="outline" size="sm" title="关闭桌宠窗口" @click="closePet">
-          <X class="size-3.5" />
-          退出桌宠
-        </Button>
-      </div>
-    </Card>
-
-    <Card v-if="!adapterSupported" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
-      <div class="mx-auto flex max-w-md flex-col items-center gap-3">
-        <div class="bg-destructive/10 text-destructive flex size-12 items-center justify-center rounded-2xl">
-          <CircleAlert class="size-6" />
-        </div>
-        <p class="text-sm font-medium">当前平台暂不支持读取本地 Live2D 资源目录</p>
-        <p class="text-muted-foreground text-xs leading-relaxed">
-          本次仅开放 Windows 桌面的本地资源读取能力，Web 与 Android 端的资源适配将在后续版本补齐。
-        </p>
-      </div>
-    </Card>
-
-    <Card v-else-if="!resourcePath.trim()" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
-      <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
-        <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
-          <FolderOpen class="size-6" />
-        </div>
-        <p class="text-sm font-medium">请先配置 Live2D 资源文件夹</p>
-        <p class="text-muted-foreground text-xs leading-relaxed">
-          Live2D 模型文件不随应用分发，请在设置中选择自行下载的资源根目录。目录结构与示例项目保持一致，例如
-          <code class="bg-muted rounded px-1 py-0.5 font-mono text-[11px]">300301_hujisheng/300301_hujisheng.model3.json</code>。
-        </p>
-        <Button size="sm" @click="goToSettings">
-          <Settings2 class="size-3.5" />
-          前往设置
-        </Button>
-      </div>
-    </Card>
-
-    <Card v-else-if="listError" class="border-destructive/30 bg-destructive/5 p-8 text-center backdrop-blur-xl">
-      <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
-        <div class="bg-destructive/15 text-destructive flex size-12 items-center justify-center rounded-2xl">
-          <CircleAlert class="size-6" />
-        </div>
-        <p class="text-sm font-medium">无法从资源目录加载模型</p>
-        <p class="text-destructive/80 max-w-md text-xs leading-relaxed break-words">{{ listError }}</p>
-        <div class="flex items-center gap-2">
-          <Button variant="outline" size="sm" @click="loadModels()">
-            <RefreshCcw class="size-3.5" />
+          <Button variant="outline" size="sm" :disabled="listing || !adapterSupported || !resourcePath.trim()" @click="loadModels()">
+            <RefreshCcw class="size-3.5" :class="{ 'animate-spin': listing }" />
             重新扫描
           </Button>
-          <Button size="sm" @click="goToSettings">
-            <Settings2 class="size-3.5" />
-            更换目录
+          <Button variant="outline" size="sm" :disabled="petButtonDisabled || petOpening" :title="petButtonHint" @click="handleOpenDesktopPet">
+            <PawPrint class="size-3.5" />
+            {{ petOpening ? "正在打开…" : "设为桌宠" }}
           </Button>
         </div>
       </div>
-    </Card>
 
-    <div v-else class="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
       <Card
-        class="ring-border/50 relative flex min-h-[420px] flex-col overflow-hidden border-0 p-0 shadow-[0_18px_60px_-32px_rgba(99,102,241,0.65)] ring-1"
+        v-if="petSession"
+        class="ring-border/50 bg-card/75 flex shrink-0 flex-row items-center justify-between gap-2 border-0 px-3 py-2 ring-1 backdrop-blur-xl"
       >
-        <div
-          class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,color-mix(in_srgb,var(--color-primary)_22%,transparent),transparent_52%),radial-gradient(circle_at_82%_78%,rgba(14,165,233,0.16),transparent_46%),linear-gradient(160deg,rgba(15,23,42,0.88),rgba(30,41,59,0.55))]"
-        />
-        <div class="relative min-h-0 flex-1 overflow-hidden">
-          <Live2DStage
-            v-if="selectedModel"
-            ref="stageRef"
-            :resource-path="resourcePath"
-            :model-path="selectedModel"
-            @status-change="onStageStatusChange"
-            @ready="onStageReady"
-            @error="onStageError"
-          />
-          <div v-if="listing" class="bg-background/40 absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 backdrop-blur-sm">
-            <Loader class="size-5 animate-spin" />
-            <span class="text-muted-foreground text-xs">正在扫描资源目录…</span>
+        <div class="mr-auto flex items-center justify-between gap-2 text-sm font-medium">
+          <PawPrint class="text-primary size-4" />
+          桌宠控制
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" :variant="petSession.alwaysOnTop ? 'default' : 'outline'" title="切换桌宠窗口是否始终置顶" @click="togglePetAlwaysOnTop">
+            {{ petSession.alwaysOnTop ? "已置顶" : "置顶显示" }}
+          </Button>
+          <div class="flex items-center gap-1">
+            <Button variant="outline" size="icon-sm" title="缩小桌宠" :disabled="!previousPetScale" @click="zoomOutPet">
+              <ZoomOut class="size-3.5" />
+            </Button>
+            <div class="flex items-center gap-0.5" title="微调桌宠缩放百分比（50–1000），回车或失焦生效">
+              <Input
+                v-model="petScaleDraft"
+                type="number"
+                inputmode="numeric"
+                :min="LIVE2D_PET_MIN_PERCENT"
+                :max="LIVE2D_PET_MAX_PERCENT"
+                step="1"
+                aria-label="桌宠缩放百分比"
+                class="h-7 w-18 px-1 text-center font-mono text-xs"
+                @keydown.enter.prevent="commitPetScaleDraft"
+                @blur="commitPetScaleDraft"
+              />
+              <span class="text-muted-foreground font-mono text-xs">%</span>
+            </div>
+            <Button variant="outline" size="icon-sm" title="放大桌宠" :disabled="!nextPetScale" @click="zoomInPet">
+              <ZoomIn class="size-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon-sm" title="重置桌宠缩放为 100%" :disabled="petScaleResetDisabled" @click="resetPetScale">
+              <RotateCcw class="size-3.5" />
+            </Button>
           </div>
-          <div v-if="stageError" class="sr-only" aria-live="polite">{{ stageError }}</div>
+          <Button size="sm" :variant="petSession.locked ? 'default' : 'outline'" title="锁定后不可拖动或点击模型" @click="togglePetLocked">
+            {{ petSession.locked ? "已锁定" : "锁定桌宠" }}
+          </Button>
+          <Button
+            size="sm"
+            :variant="petSession.clickThrough ? 'default' : 'outline'"
+            title="开启后鼠标操作穿透桌宠窗口，可在此处恢复鼠标交互"
+            @click="togglePetClickThrough"
+          >
+            {{ petSession.clickThrough ? "已穿透" : "鼠标穿透" }}
+          </Button>
+          <Button
+            size="sm"
+            :variant="petSession.mouseFollow ? 'default' : 'outline'"
+            title="开启后桌宠的视线与头部会跟随鼠标移动；关闭后保持正前方"
+            @click="togglePetMouseFollow"
+          >
+            {{ petSession.mouseFollow ? "已追踪鼠标" : "鼠标追踪" }}
+          </Button>
+          <Button variant="outline" size="sm" title="关闭桌宠窗口" @click="closePet">
+            <X class="size-3.5" />
+            退出桌宠
+          </Button>
         </div>
       </Card>
 
-      <div class="flex min-h-0 flex-col gap-3">
-        <Card class="ring-border/50 bg-card/75 flex min-h-0 flex-col gap-3 border-0 p-4 ring-1 backdrop-blur-xl">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-sm font-medium">
-              <Sparkles class="text-primary size-4" />
-              动作
-            </div>
-            <Badge variant="outline" class="text-muted-foreground">{{ motionOptions.length }}</Badge>
+      <Card v-if="!adapterSupported" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
+        <div class="mx-auto flex max-w-md flex-col items-center gap-3">
+          <div class="bg-destructive/10 text-destructive flex size-12 items-center justify-center rounded-2xl">
+            <CircleAlert class="size-6" />
           </div>
-          <div v-if="motionOptions.length" class="grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
-            <Button
-              v-for="group in motionOptions"
-              :key="group"
-              :variant="activeMotion === group ? 'default' : 'outline'"
-              size="sm"
-              class="justify-start overflow-hidden"
-              :title="group"
-              :disabled="controlsDisabled"
-              @click="handlePlayMotion(group)"
-            >
-              <Check v-if="activeMotion === group" class="size-3 shrink-0" />
-              <span class="truncate">{{ formatMotionLabel(group) }}</span>
+          <p class="text-sm font-medium">当前平台暂不支持读取本地 Live2D 资源目录</p>
+          <p class="text-muted-foreground text-xs leading-relaxed">
+            本次仅开放 Windows 桌面的本地资源读取能力，Web 与 Android 端的资源适配将在后续版本补齐。
+          </p>
+        </div>
+      </Card>
+
+      <Card v-else-if="!resourcePath.trim()" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
+        <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
+          <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
+            <FolderOpen class="size-6" />
+          </div>
+          <p class="text-sm font-medium">请先配置 Live2D 资源文件夹</p>
+          <p class="text-muted-foreground text-xs leading-relaxed">
+            Live2D 模型文件不随应用分发，请在设置中选择自行下载的资源根目录。目录结构与示例项目保持一致，例如
+            <code class="bg-muted rounded px-1 py-0.5 font-mono text-[11px]">300301_hujisheng/300301_hujisheng.model3.json</code>。
+          </p>
+          <Button size="sm" @click="goToSettings">
+            <Settings2 class="size-3.5" />
+            前往设置
+          </Button>
+        </div>
+      </Card>
+
+      <Card v-else-if="listError" class="border-destructive/30 bg-destructive/5 p-8 text-center backdrop-blur-xl">
+        <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
+          <div class="bg-destructive/15 text-destructive flex size-12 items-center justify-center rounded-2xl">
+            <CircleAlert class="size-6" />
+          </div>
+          <p class="text-sm font-medium">无法从资源目录加载模型</p>
+          <p class="text-destructive/80 max-w-md text-xs leading-relaxed break-words">{{ listError }}</p>
+          <div class="flex items-center gap-2">
+            <Button variant="outline" size="sm" @click="loadModels()">
+              <RefreshCcw class="size-3.5" />
+              重新扫描
+            </Button>
+            <Button size="sm" @click="goToSettings">
+              <Settings2 class="size-3.5" />
+              更换目录
             </Button>
           </div>
-          <p v-else class="text-muted-foreground text-xs leading-relaxed">模型就绪后将在此展示可播放的动作组。</p>
-        </Card>
+        </div>
+      </Card>
 
-        <Card class="ring-border/50 bg-card/75 flex min-h-0 flex-col gap-3 border-0 p-4 ring-1 backdrop-blur-xl">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-sm font-medium">
-              <Images class="text-primary size-4" />
-              表情
+      <div v-else class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+        <Card
+          class="ring-border/50 relative flex h-[min(72vh,620px)] min-h-[420px] flex-col overflow-hidden border-0 p-0 shadow-[0_18px_60px_-32px_rgba(99,102,241,0.65)] ring-1 lg:h-[calc(100vh-var(--header-height)-var(--status-bar-height)-12rem)] lg:min-h-[560px]"
+        >
+          <div
+            class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,color-mix(in_srgb,var(--color-primary)_22%,transparent),transparent_52%),radial-gradient(circle_at_82%_78%,rgba(14,165,233,0.16),transparent_46%),linear-gradient(160deg,rgba(15,23,42,0.88),rgba(30,41,59,0.55))]"
+          />
+          <div class="relative min-h-0 flex-1 overflow-hidden">
+            <Live2DStage
+              v-if="selectedModel"
+              ref="stageRef"
+              :resource-path="resourcePath"
+              :model-path="selectedModel"
+              @status-change="onStageStatusChange"
+              @ready="onStageReady"
+              @error="onStageError"
+            />
+            <div v-if="listing" class="bg-background/40 absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 backdrop-blur-sm">
+              <Loader class="size-5 animate-spin" />
+              <span class="text-muted-foreground text-xs">正在扫描资源目录…</span>
             </div>
-            <Badge variant="outline" class="text-muted-foreground">{{ expressionOptions.length }}</Badge>
+            <div v-if="stageError" class="sr-only" aria-live="polite">{{ stageError }}</div>
           </div>
-          <div v-if="expressionOptions.length" class="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
-            <Button
-              v-for="expressionId in expressionOptions"
-              :key="expressionId"
-              :variant="activeExpression === expressionId ? 'default' : 'outline'"
-              size="sm"
-              class="justify-start overflow-hidden"
-              :title="expressionId"
-              :disabled="controlsDisabled"
-              @click="handleSetExpression(expressionId)"
-            >
-              <Check v-if="activeExpression === expressionId" class="size-3 shrink-0" />
-              <span class="truncate">{{ formatExpressionLabel(expressionId) }}</span>
-            </Button>
-          </div>
-          <p v-else class="text-muted-foreground text-xs leading-relaxed">模型就绪后将在此展示可切换的表情。</p>
         </Card>
 
-        <div class="text-muted-foreground px-1 text-left text-[11px] leading-relaxed">
-          提示：300301_hujisheng 没有可点击区域（HitAreas），以动作播放与表情切换为主。
+        <div class="flex min-w-0 flex-col gap-3">
+          <Card class="ring-border/50 bg-card/75 flex min-h-0 flex-col gap-3 border-0 p-4 ring-1 backdrop-blur-xl">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-sm font-medium">
+                <Sparkles class="text-primary size-4" />
+                动作
+              </div>
+              <Badge variant="outline" class="text-muted-foreground">{{ motionOptions.length }}</Badge>
+            </div>
+            <div v-if="motionOptions.length" class="grid max-h-80 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
+              <Button
+                v-for="group in motionOptions"
+                :key="group"
+                :variant="activeMotion === group ? 'default' : 'outline'"
+                size="sm"
+                class="justify-start overflow-hidden"
+                :title="group"
+                :disabled="controlsDisabled"
+                @click="handlePlayMotion(group)"
+              >
+                <Check v-if="activeMotion === group" class="size-3 shrink-0" />
+                <span class="truncate">{{ formatMotionLabel(group) }}</span>
+              </Button>
+            </div>
+            <p v-else class="text-muted-foreground text-xs leading-relaxed">模型就绪后将在此展示可播放的动作组。</p>
+          </Card>
+
+          <Card class="ring-border/50 bg-card/75 flex min-h-0 flex-col gap-3 border-0 p-4 ring-1 backdrop-blur-xl">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-sm font-medium">
+                <Images class="text-primary size-4" />
+                表情
+              </div>
+              <Badge variant="outline" class="text-muted-foreground">{{ expressionOptions.length }}</Badge>
+            </div>
+            <div v-if="expressionOptions.length" class="grid max-h-72 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
+              <Button
+                v-for="expressionId in expressionOptions"
+                :key="expressionId"
+                :variant="activeExpression === expressionId ? 'default' : 'outline'"
+                size="sm"
+                class="justify-start overflow-hidden"
+                :title="expressionId"
+                :disabled="controlsDisabled"
+                @click="handleSetExpression(expressionId)"
+              >
+                <Check v-if="activeExpression === expressionId" class="size-3 shrink-0" />
+                <span class="truncate">{{ formatExpressionLabel(expressionId) }}</span>
+              </Button>
+            </div>
+            <p v-else class="text-muted-foreground text-xs leading-relaxed">模型就绪后将在此展示可切换的表情。</p>
+          </Card>
+
+          <div class="text-muted-foreground px-1 text-left text-[11px] leading-relaxed">
+            提示：300301_hujisheng 没有可点击区域（HitAreas），以动作播放与表情切换为主。
+          </div>
         </div>
       </div>
     </div>

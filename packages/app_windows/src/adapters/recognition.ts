@@ -9,6 +9,7 @@ import type {
   RecognitionModelEvent,
   RecognitionModelStatus,
   RecognitionResult,
+  RecognitionScanResult,
   RecognitionVersionList,
 } from "@app/core/adapters/recognition"
 
@@ -59,6 +60,19 @@ export const createWindowsRecognitionAdapter = (): RecognitionAdapter => ({
     })
     return typeof selected === "string" ? selected : null
   },
+  pickImageDirectory: async () => {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: "选择要批量识别的图片文件夹",
+    })
+    return typeof selected === "string" ? selected : null
+  },
+  scanImages: (directory, options) =>
+    invoke<RecognitionScanResult>("scan_recognition_images", {
+      directory,
+      recursive: options?.recursive ?? true,
+    }),
   getImagePreviewUrl: (path) => convertFileSrc(path),
   subscribeImageDrag: async (handlers) => {
     const unlisten = await getCurrentWebview().onDragDropEvent((event) => {

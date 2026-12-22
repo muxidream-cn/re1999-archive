@@ -71,6 +71,8 @@ const groups: LibraryGroup[] = [
     entries: [
       { name: "vistaview", license: "MIT", url: "https://github.com/juji/vistaview", note: "图片灯箱" },
       { name: "@lhlyu/vue-virtual-waterfall", license: "MIT", url: "https://github.com/lhlyu/vue-virtual-waterfall", note: "虚拟瀑布流" },
+      { name: "easy-live2d", license: "MIT", url: "https://github.com/Panzer-Jack/easy-live2d", note: "Live2D 模型渲染" },
+      { name: "pixi.js", license: "MIT", url: "https://github.com/pixijs/pixijs", note: "2D 渲染引擎（easy-live2d 依赖）" },
       {
         name: "gsap",
         license: 'GSAP Standard "no charge" license',
@@ -93,6 +95,7 @@ const groups: LibraryGroup[] = [
       { name: "jwt-decode", license: "MIT", url: "https://github.com/auth0/jwt-decode" },
       { name: "axios", license: "MIT", url: "https://axios-http.com", note: "HTTP 客户端（Web 端）" },
       { name: "iconv-lite", license: "MIT", url: "https://github.com/pillarjs/iconv-lite", note: "字符编码转换" },
+      { name: "@github/relative-time-element", license: "MIT", url: "https://github.com/github/relative-time-element", note: "相对时间显示" },
     ],
   },
   {
@@ -102,6 +105,18 @@ const groups: LibraryGroup[] = [
       { name: "@tauri-apps/plugin-fs", license: "MIT OR Apache-2.0", url: "https://github.com/tauri-apps/plugins-workspace" },
       { name: "@tauri-apps/plugin-http", license: "MIT OR Apache-2.0", url: "https://github.com/tauri-apps/plugins-workspace" },
       { name: "@tauri-apps/plugin-opener", license: "MIT OR Apache-2.0", url: "https://github.com/tauri-apps/plugins-workspace" },
+      {
+        name: "@tauri-apps/plugin-dialog",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/tauri-apps/plugins-workspace",
+        note: "仅 Windows",
+      },
+      {
+        name: "@tauri-apps/plugin-os",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/tauri-apps/plugins-workspace",
+        note: "Windows / Android",
+      },
       {
         name: "@tauri-apps/plugin-process",
         license: "MIT OR Apache-2.0",

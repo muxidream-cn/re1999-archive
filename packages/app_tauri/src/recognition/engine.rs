@@ -10,6 +10,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use image::ImageReader;
@@ -25,10 +26,37 @@ use crate::recognition::detect::{detect_heads, expand_crop};
 use crate::recognition::knn::KnnIndex;
 use crate::recognition::types::{ModelManifest, RecognitionHead, RecognitionResult};
 
+/// ONNX Runtime 进程级环境：每个进程只允许初始化一次
+static ONNX_ENV: OnceLock<Environment> = OnceLock::new();
+static ONNX_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+/// 获取进程级 ONNX Runtime 环境，多次加载引擎（如切换版本、资源目录变化）复用同一环境
+fn onnx_env() -> Result<&'static Environment, String> {
+    if let Some(env) = ONNX_ENV.get() {
+        return Ok(env);
+    }
+    let _guard = match ONNX_ENV_LOCK.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if let Some(env) = ONNX_ENV.get() {
+        return Ok(env);
+    }
+    let env = ort::init()
+        .with_name("re1999-recognition")
+        .with_telemetry(false)
+        .build()
+        .map_err(|e| format!("初始化 ONNX Runtime 环境失败：{e}"))?;
+    let _ = ONNX_ENV.set(env);
+    ONNX_ENV
+        .get()
+        .ok_or_else(|| "初始化 ONNX Runtime 环境失败：环境未保存".to_string())
+}
+
 /// 推理引擎（进程内单例，模型常驻内存）
 pub struct RecognitionEngine {
-    /// 持有 ONNX Runtime 环境，保证会话存活期间环境不被回收
-    _env: Environment,
+    /// 持有进程级 ONNX Runtime 环境引用，保证会话存活期间环境有效
+    _env: &'static Environment,
     head_session: Session,
     head_imgsz: (u32, u32),
     ccip: CcipEncoder,
@@ -71,19 +99,15 @@ impl RecognitionEngine {
             DEFAULT_THRESHOLD
         };
 
-        let env = ort::init()
-            .with_name("re1999-recognition")
-            .with_telemetry(false)
-            .build()
-            .map_err(|e| format!("初始化 ONNX Runtime 环境失败：{e}"))?;
-        let head_session = build_session(&env, &head_path)?;
+        let env = onnx_env()?;
+        let head_session = build_session(env, &head_path)?;
         let head_imgsz = head_session
             .metadata()
             .ok()
             .and_then(|metadata| metadata.custom("imgsz"))
             .and_then(|raw| parse_imgsz(&raw))
             .unwrap_or(HEAD_DEFAULT_IMGSZ);
-        let ccip_session = build_session(&env, &ccip_path)?;
+        let ccip_session = build_session(env, &ccip_path)?;
         let knn = KnnIndex::load(&embeddings_path, &labels_path, &meta)?;
 
         log::info!(

@@ -41,6 +41,8 @@ export const createWebRecognitionAdapter = (): RecognitionAdapter => ({
   openResourceFolder: cloudUnavailable,
   setResourceRoot: cloudUnavailable,
   pickImagePath: async () => null,
+  pickImageDirectory: async () => null,
+  scanImages: cloudUnavailable,
   getImagePreviewUrl: (path) => path,
   subscribeImageDrag: async () => () => {},
   recognizeImage: cloudUnavailable,

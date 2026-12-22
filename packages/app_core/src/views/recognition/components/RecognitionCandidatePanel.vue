@@ -94,7 +94,7 @@ const handleTabChange = (value: unknown) => {
       >
         <Sparkles class="text-muted-foreground size-5" />
         <p class="text-sm font-medium">等待识别</p>
-        <p class="text-muted-foreground text-xs">选择图片并开始识别后，这里会按头部列出最匹配的角色候选、相似度与置信度。</p>
+        <p class="text-muted-foreground text-xs">置入图片或选择缩略图后，这里会按头部列出最匹配的角色候选、相似度与置信度。</p>
       </div>
 
       <template v-else>
@@ -105,7 +105,7 @@ const handleTabChange = (value: unknown) => {
         </div>
 
         <Tabs :model-value="activeKey" class="min-h-0 gap-2" @update:model-value="handleTabChange">
-          <TabsList variant="line" class="max-w-full justify-start overflow-x-auto">
+          <TabsList variant="line" class="max-w-full justify-start overflow-x-auto overflow-y-hidden">
             <TabsTrigger v-for="target in targets" :key="target.key" :value="target.key">{{ target.label }}</TabsTrigger>
           </TabsList>
           <TabsContent :value="activeKey" class="flex flex-col gap-2">
@@ -147,7 +147,7 @@ const handleTabChange = (value: unknown) => {
         </Tabs>
 
         <Separator />
-        <ul class="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-[11px] leading-relaxed">
+        <ul class="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-left text-[11px] leading-relaxed">
           <li>差异度低于 {{ result.threshold.toFixed(4) }} 视为可信；未过阈值的候选仅供参考。</li>
           <li>「并列」表示该角色有多张入库图片并列最相似，不代表结果不确定。</li>
           <li>模型能力限制：立绘 Top-1 约 94%、场景图约 61%、无脸图约 4%；非人形角色（如 APPLe）可能检测不到头部。</li>

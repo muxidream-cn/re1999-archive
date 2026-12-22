@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown, CircleAlert, Download, ExternalLink, Info, Loader, RefreshCcw, ScanFace, Trash2, X } from "@lucide/vue"
+import { Check, ChevronDown, CircleAlert, Download, ExternalLink, FolderOpen, Info, Loader, RefreshCcw, ScanFace, Trash2, X } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import {
@@ -180,6 +180,36 @@ const loadVersions = async (forceRefresh = false) => {
       loading.value = false
       refreshing.value = false
     }
+  }
+}
+
+/**
+ * 计算已安装版本对应的本地模型目录
+ * @param item 版本信息
+ */
+const versionFolderPath = (item: RecognitionVersionInfo) => {
+  const root = (status.value?.resourceRoot ?? "").replace(/[\\/]+$/, "")
+  if (!root) return ""
+  if (item.active || item.version === activeVersion.value) {
+    return status.value?.modelDir || `${root}/current`
+  }
+  return `${root}/${item.version}`
+}
+
+/**
+ * 在系统文件管理器中打开该版本的本地模型目录
+ * @param item 版本信息
+ */
+const openVersionFolder = async (item: RecognitionVersionInfo) => {
+  const folder = versionFolderPath(item)
+  if (!folder) {
+    toast.error("未找到本地模型目录")
+    return
+  }
+  try {
+    await adapter.openResourceFolder(folder)
+  } catch (error) {
+    toast.error(messageOf(error))
   }
 }
 
@@ -514,6 +544,16 @@ onBeforeUnmount(() => {
                     >
                       <Loader v-if="applyingVersion === item.version" class="size-3.5 animate-spin" />
                       <Download v-else class="size-3.5" />
+                    </Button>
+                    <Button
+                      v-if="item.installed"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="打开本地模型文件夹"
+                      title="打开该版本模型所在的本地文件夹"
+                      @click="openVersionFolder(item)"
+                    >
+                      <FolderOpen class="size-3.5" />
                     </Button>
                     <Button
                       v-if="item.installed"

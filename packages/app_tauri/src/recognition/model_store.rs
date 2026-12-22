@@ -94,6 +94,8 @@ struct Inner {
 /// 模型管理器（Tauri managed state）：安装状态、资源根目录、取消令牌与推理引擎缓存
 pub struct RecognitionManager {
     inner: Mutex<Inner>,
+    /// 串行化引擎首次加载，避免并发重复加载大模型，同时不阻塞状态查询
+    engine_load: Mutex<()>,
 }
 
 impl RecognitionManager {
@@ -105,6 +107,7 @@ impl RecognitionManager {
                 engine: None,
                 resource_root: None,
             }),
+            engine_load: Mutex::new(()),
         }
     }
 
@@ -269,9 +272,16 @@ impl RecognitionManager {
         if self.is_installing() {
             return Err("模型正在下载或切换版本，请稍后再试".to_string());
         }
-        let mut inner = self.lock();
-        if let Some(engine) = &inner.engine {
-            return Ok(engine.clone());
+        if let Some(engine) = self.lock().engine.clone() {
+            return Ok(engine);
+        }
+        // 串行化首次加载；加载期间不持有 inner 锁，避免状态查询等命令被长时间阻塞
+        let _load_guard = match self.engine_load.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(engine) = self.lock().engine.clone() {
+            return Ok(engine);
         }
         let root = self.resource_root(app)?;
         let current = storage::current_dir(&root);
@@ -279,7 +289,7 @@ impl RecognitionManager {
             return Err("尚未安装角色识别模型资源，请先下载模型".to_string());
         }
         let engine = Arc::new(Mutex::new(RecognitionEngine::load(&current)?));
-        inner.engine = Some(engine.clone());
+        self.lock().engine = Some(engine.clone());
         Ok(engine)
     }
 }
