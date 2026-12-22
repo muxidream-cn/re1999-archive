@@ -449,6 +449,8 @@ const initStage = async (session: number): Promise<void> => {
       return
     }
 
+    // Tauri 打包后的 CSP 不含 unsafe-eval，先注册 PixiJS 官方的无 eval polyfill
+    await import("pixi.js/unsafe-eval")
     const [{ Application }, { Config, CubismSetting, Live2DSprite, Priority }] = await Promise.all([import("pixi.js"), import("easy-live2d")])
     if (isStale()) {
       cleanupLocal()

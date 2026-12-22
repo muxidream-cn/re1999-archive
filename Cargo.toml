@@ -3,3 +3,7 @@ members = [
     "packages/app_tauri"
 ]
 resolver = "2"
+
+# 优化项目运行速度
+[profile.dev]
+opt-level = 2

@@ -203,7 +203,15 @@ export const sharedConfig = defineConfig({
     // 出现两份物理副本会导致实例互不可见与样式重复，必须参与去重。
     dedupe: ["vue", "pinia", "reka-ui", "@vueuse/core", "@vueuse/motion", "vistaview", "pixi.js"],
   },
-  optimizeDeps: {},
+  optimizeDeps: {
+    // Live2D 依赖都是按需动态 import 的大包，默认的依赖扫描不一定能提前发现：
+    // - pixi.js/unsafe-eval 是 pixi.js 的子路径导出（无 eval 环境的 polyfill）。不显式 include 时
+    //   Vite dev 在运行期才发现它，会绕过预构建把 node_modules 里的原始 .mjs 直接发给浏览器；
+    //   这些文件又 bare import 了 eventemitter3，同样未被预构建，最终因 eventemitter3 的 ESM 入口
+    //   对 CJS index.js 做默认导入而报 "does not provide an export named 'default'"。
+    // - easy-live2d 内部依赖 @pixi/sound（CJS/ESM 混合），也一并预构建。
+    include: ["pixi.js", "pixi.js/unsafe-eval", "easy-live2d"],
+  },
   // 开启并指定缓存目录，加快构建速度
   cacheDir: "node_modules/.vite",
 })

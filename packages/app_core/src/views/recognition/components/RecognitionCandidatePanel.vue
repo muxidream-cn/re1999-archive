@@ -9,7 +9,7 @@ import { Progress } from "@shadcn/ui/progress"
 import { Separator } from "@shadcn/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shadcn/ui/tabs"
 
-import type { RecognitionResult } from "@app/core/adapters/recognition"
+import type { RecognitionHead, RecognitionResult } from "@app/core/adapters/recognition"
 
 const props = defineProps<{
   result: RecognitionResult | null
@@ -30,12 +30,26 @@ interface TargetOption {
   value: number | "whole"
 }
 
+const roleNameFor = (roleId: number) => props.roleNameMap.get(roleId) ?? `角色 #${roleId}`
+
+/**
+ * 与识别框一致：Top1 候选过阈值才算可置信
+ * @param head
+ */
+const headConfident = (head: RecognitionHead) => (head.candidates[0]?.confidencePercent ?? 0) > 0
+
+const headTabLabel = (head: RecognitionHead) => {
+  const number = `#${head.headIndex + 1}`
+  if (!headConfident(head)) return number
+  return `${number} ${roleNameFor(head.candidates[0]!.roleId)}`
+}
+
 const targets = computed<TargetOption[]>(() => {
   const current = props.result
   if (!current) return []
   const options: TargetOption[] = current.heads.map((head) => ({
     key: `head-${head.headIndex}`,
-    label: `头部 ${head.headIndex + 1}`,
+    label: headTabLabel(head),
     value: head.headIndex,
   }))
   const wholeLabel =
@@ -57,14 +71,12 @@ const activeSummary = computed(() => {
   if (!current) return ""
   if (props.activeTarget === "whole") {
     if (current.wholeStatus === "whole_image") return "未检测到头部，使用整张图片提取特征"
-    if (current.wholeStatus === "multi_person") return "多头部场景：整图候选取自最大头部的裁剪图，与“头部 1”一致"
+    if (current.wholeStatus === "multi_person") return "多头部场景：整图候选取自最大头部的裁剪图，与“#1”一致"
     return "单头部场景：整图候选即该头部的裁剪图结果"
   }
   const head = activeHead.value
   return head ? `第 ${head.headIndex + 1} 个头 · 占画面 ${(head.areaRatio * 100).toFixed(1)}%` : ""
 })
-
-const roleNameFor = (roleId: number) => props.roleNameMap.get(roleId) ?? `角色 #${roleId}`
 
 const handleTabChange = (value: unknown) => {
   const raw = String(value)
@@ -78,7 +90,7 @@ const handleTabChange = (value: unknown) => {
 </script>
 
 <template>
-  <Card class="flex min-h-0 flex-col">
+  <Card class="flex min-h-0 flex-col text-left">
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
         <ListOrdered class="text-primary size-4" />

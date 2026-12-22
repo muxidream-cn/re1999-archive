@@ -154,22 +154,34 @@ impl RecognitionEngine {
         let height = image.height();
 
         // 2. 整图兜底候选（对应 HeadCropper.crop 的状态）
-        let (whole_crop, whole_status) = if heads.is_empty() {
-            (image.clone(), "whole_image")
+        //    无头时才需要真正编码整图；有头时兜底裁图就是 heads[0] 的外扩裁图，
+        //    在下方头部循环的第 0 次迭代里复用同一次编码，避免每张图白做一次 CCIP。
+        let whole_status = if heads.is_empty() {
+            "whole_image"
         } else if heads.len() > 1 {
-            (expand_crop(&image, &heads[0]), "multi_person")
+            "multi_person"
         } else {
-            (expand_crop(&image, &heads[0]), "head_crop")
+            "head_crop"
         };
-        let whole_vec = self.ccip.encode(&whole_crop)?;
-        let whole_candidates = self.knn.rank(&whole_vec, top_k, self.threshold);
+        let mut whole_candidates = if heads.is_empty() {
+            let whole_vec = self.ccip.encode(&image)?;
+            self.knn.rank(&whole_vec, top_k, self.threshold)
+        } else {
+            Vec::new()
+        };
 
         // 3. 逐个头：外扩裁剪 → CCIP 编码 → kNN 排序
         let mut result_heads: Vec<RecognitionHead> = Vec::with_capacity(heads.len());
         for (index, head) in heads.iter().enumerate() {
             let crop = expand_crop(&image, head);
             let vector = self.ccip.encode(&crop)?;
-            let candidates = self.knn.rank(&vector, top_k, self.threshold);
+            let candidates = if index == 0 {
+                // 第 0 个头（面积最大）与整图兜底候选是同一次编码：只算一次排序
+                whole_candidates = self.knn.rank(&vector, top_k, self.threshold);
+                whole_candidates.clone()
+            } else {
+                self.knn.rank(&vector, top_k, self.threshold)
+            };
             let box_w = (head.x1 - head.x0) as f64;
             let box_h = (head.y1 - head.y0) as f64;
             let width_f = width as f64;

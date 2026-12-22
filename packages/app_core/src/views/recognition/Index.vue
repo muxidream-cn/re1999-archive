@@ -190,6 +190,7 @@ const readyLabel = computed(() => {
             :result="result"
             :active-target="activeTarget"
             :can-recognize="canRecognize"
+            :role-name-map="roleNameMap"
             @pick="pickImage"
             @recognize="recognize"
             @select-head="selectHead"

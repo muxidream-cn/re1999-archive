@@ -37,3 +37,6 @@ declare module "@lhlyu/vue-virtual-waterfall" {
 
   export default VueVirtualWaterfall
 }
+
+/** PixiJS 8 的 unsafe-eval 子路径仅提供副作用 polyfill，package.json 未声明 types 条件 */
+declare module "pixi.js/unsafe-eval" {}

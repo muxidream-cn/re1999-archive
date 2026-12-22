@@ -8,7 +8,7 @@ import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@shadcn/ui/card"
 
-import type { RecognitionResult } from "@app/core/adapters/recognition"
+import type { RecognitionHead, RecognitionResult } from "@app/core/adapters/recognition"
 import type { RecognitionItemStatus } from "@app/core/hooks/useRecognition"
 
 const props = defineProps<{
@@ -21,6 +21,7 @@ const props = defineProps<{
   result: RecognitionResult | null
   activeTarget: number | "whole"
   canRecognize: boolean
+  roleNameMap: Map<number, string>
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +40,33 @@ const boxStyle = (bbox: [number, number, number, number]): CSSProperties => ({
   width: `${bbox[2] * 100}%`,
   height: `${bbox[3] * 100}%`,
 })
+
+/**
+ * 与候选面板口径一致：Top1 候选过阈值才算可置信
+ * @param head
+ */
+const headConfident = (head: RecognitionHead) => (head.candidates[0]?.confidencePercent ?? 0) > 0
+
+const headLabel = (head: RecognitionHead) => {
+  const number = String(head.headIndex + 1)
+  if (!headConfident(head)) return number
+  const roleId = head.candidates[0]!.roleId
+  return `${number} ${props.roleNameMap.get(roleId) ?? `角色 #${roleId}`}`
+}
+
+const headBoxClass = (head: RecognitionHead) => {
+  const active = props.activeTarget === head.headIndex
+  if (headConfident(head)) {
+    return active
+      ? "border-emerald-500 bg-emerald-500/15 focus-visible:ring-emerald-500/60"
+      : "border-emerald-500 hover:bg-emerald-500/10 focus-visible:ring-emerald-500/60"
+  }
+  return active
+    ? "border-amber-500 bg-amber-500/15 focus-visible:ring-amber-500/60"
+    : "border-amber-500 hover:bg-amber-500/10 focus-visible:ring-amber-500/60"
+}
+
+const headBadgeClass = (head: RecognitionHead) => (headConfident(head) ? "bg-emerald-500 text-white" : "bg-amber-500 text-black")
 
 const hasImage = computed(() => Boolean(props.previewUrl))
 const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "error")
@@ -100,17 +128,18 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
                 v-for="head in result.heads"
                 :key="head.headIndex"
                 type="button"
-                class="focus-visible:ring-primary/60 pointer-events-auto absolute cursor-pointer rounded-sm border-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
-                :class="cn(activeTarget === head.headIndex ? 'border-primary bg-primary/15' : 'border-primary/70 hover:bg-primary/10')"
+                class="pointer-events-auto absolute cursor-pointer rounded-sm border-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                :class="headBoxClass(head)"
                 :style="boxStyle(head.bbox)"
-                :aria-label="`查看第 ${head.headIndex + 1} 个头部的候选角色`"
+                :aria-label="`查看第 ${head.headIndex + 1} 个头部的候选角色：${headLabel(head)}`"
                 :aria-pressed="activeTarget === head.headIndex"
                 @click="emit('selectHead', head.headIndex)"
               >
                 <span
-                  class="bg-primary text-primary-foreground absolute top-0 left-0 flex size-4 items-center justify-center rounded-br-sm text-[10px] leading-none font-semibold"
+                  class="absolute top-0 left-0 flex h-4 max-w-35 items-center truncate rounded-br-sm px-1 text-[10px] leading-none font-semibold"
+                  :class="headBadgeClass(head)"
                 >
-                  {{ head.headIndex + 1 }}
+                  {{ headLabel(head) }}
                 </span>
               </button>
             </div>
