@@ -1,5 +1,5 @@
 {
-  "version": "0.2.1",
+  "version": "0.3.0",
   "build": {
     "frontendDist": "../app_android/dist",
     "beforeDevCommand": "pnpm -F app_android dev",
