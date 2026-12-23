@@ -287,7 +287,7 @@ watch(open, (visible) => {
                   <div class="flex items-center gap-2">
                     <p class="truncate font-mono text-xs font-medium">{{ source.owner }}/{{ source.repo }}</p>
                     <Badge
-                      v-if="adapter.canUseDesktopPet && sourceStore.selectedSourceId === source.id"
+                      v-if="adapter.storageMode === 'filesystem' && sourceStore.selectedSourceId === source.id"
                       variant="default"
                       class="h-5 gap-1 px-1.5 text-[10px]"
                     >

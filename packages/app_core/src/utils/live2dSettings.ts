@@ -114,6 +114,8 @@ export const openDefaultLive2DPet = (): Promise<void> => {
 export const autoStartLive2DPet = (): Promise<void> => {
   if (autoStartPetTask) return autoStartPetTask
   autoStartPetTask = (async () => {
+    const adapter = getLive2DAdapter()
+    if (!adapter.supported || !adapter.canUseDesktopPet) return
     const settings = useSettings()
     if (!settings.getValue("live2d.petMode")) return
     if (!settings.getValue("live2d.petAutoStart")) return

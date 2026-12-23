@@ -155,10 +155,17 @@ export interface Live2DPetSession {
   mouseFollow: boolean
 }
 
+/** Live2D 资源存储方式：真实文件系统目录 或 浏览器 IndexedDB 本地库 */
+export type Live2DStorageMode = "filesystem" | "indexeddb"
+
 /** Live2D 资源适配器：隔离各端目录选择、模型读取与后台下载差异 */
 export interface Live2DResourceAdapter {
   /** 当前端是否支持选择并读取本地 Live2D 资源目录 */
   supported: boolean
+  /** 当前端的资源存储方式 */
+  storageMode: Live2DStorageMode
+  /** 当前端是否支持用户选择或修改资源文件夹（Android 固定使用应用私有目录） */
+  canPickDirectory: boolean
   /** 当前端是否支持从远程仓库下载模型资源 */
   canDownloadRemote: boolean
   /** 当前端是否支持将 Live2D 模型设为桌面宠物窗口 */

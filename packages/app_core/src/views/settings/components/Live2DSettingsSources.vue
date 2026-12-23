@@ -25,8 +25,8 @@ const sourceManagerOpen = ref(false)
 const adapterSupported = adapter.supported
 const canDownloadRemote = adapter.canDownloadRemote
 const canUseDesktopPet = adapter.canUseDesktopPet
-/** 浏览器资源模式：支持读取资源但不支持桌宠（Web 端） */
-const browserResourceMode = adapterSupported && !canUseDesktopPet
+/** 浏览器资源模式：使用 IndexedDB 本地库（Web 端） */
+const browserResourceMode = adapterSupported && adapter.storageMode === "indexeddb"
 const resourcePath = computed(() => settings.getValue("live2d.resourcePath") ?? "")
 
 const installedModels = ref<string[]>([])
@@ -39,7 +39,7 @@ const loadInstalledModels = async () => {
   const root = resourcePath.value.trim()
   const seed = ++loadSeed
   loadError.value = ""
-  if (!root || !adapterSupported || !canUseDesktopPet) {
+  if (!root || !adapterSupported || adapter.storageMode !== "filesystem") {
     installedModels.value = []
     loadingModels.value = false
     return

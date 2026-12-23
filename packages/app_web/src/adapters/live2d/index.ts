@@ -156,6 +156,8 @@ const downloadGithubModel = async (
  */
 export const createWebLive2DAdapter = (): Live2DResourceAdapter => ({
   supported: true,
+  storageMode: "indexeddb",
+  canPickDirectory: true,
   canDownloadRemote: false,
   canUseDesktopPet: false,
   pickDirectory: () => importLocalModelDirectory(),

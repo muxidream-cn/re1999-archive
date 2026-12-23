@@ -38,7 +38,7 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
   const { isWeb } = useDevice()
   const appWindowSupported = isAppWindowSupported()
   const live2dAdapter = getLive2DAdapter()
-  const live2dPathFieldAvailable = live2dAdapter.supported && live2dAdapter.canUseDesktopPet
+  const live2dPathFieldAvailable = live2dAdapter.supported && live2dAdapter.storageMode === "filesystem" && live2dAdapter.canPickDirectory
   const recognitionCapabilities = resolveRecognitionCapabilities(getRecognitionAdapter())
   const updaterAvailable = hasUpdater()
 

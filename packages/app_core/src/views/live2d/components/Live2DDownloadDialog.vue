@@ -38,6 +38,8 @@ const adapter = getLive2DAdapter()
 const settings = useSettings()
 const sourceStore = useLive2DSourceStore()
 const downloadStore = useLive2DDownloadStore()
+/** 是否支持修改资源文件夹（Android 固定使用应用私有目录） */
+const canPickDirectory = adapter.canPickDirectory
 
 const searchQuery = ref("")
 const selectedModel = ref("")
@@ -177,8 +179,8 @@ const selectModel = (model: RemoteLive2DModelInfo) => {
 
 const configureResourcePath = async () => {
   if (pickingResourcePath.value) return
-  if (!adapter.supported) {
-    toast.error("当前平台暂不支持选择本地文件夹")
+  if (!adapter.supported || !adapter.canPickDirectory) {
+    toast.error("当前平台不支持修改 Live2D 资源文件夹")
     return
   }
   pickingResourcePath.value = true
@@ -299,7 +301,11 @@ onBeforeUnmount(() => {
             <DialogHeader class="gap-1">
               <DialogTitle class="text-base font-semibold tracking-tight">管理 Live2D 模型</DialogTitle>
               <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
-                从自定义的 GitHub 下载源选择角色 live2d 文件下载，如下载失败可自行下载并导入。
+                {{
+                  canPickDirectory
+                    ? "从自定义的 GitHub 下载源选择角色 live2d 文件下载，如下载失败可自行下载并导入。"
+                    : "从自定义的 GitHub 下载源选择角色 live2d 文件下载，模型会保存到应用私有存储目录。"
+                }}
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -312,6 +318,7 @@ onBeforeUnmount(() => {
             <Label class="text-xs font-medium">下载源</Label>
             <div class="flex items-center gap-1">
               <Button
+                v-if="canPickDirectory"
                 variant="ghost"
                 size="sm"
                 class="text-muted-foreground hover:text-foreground"
@@ -360,7 +367,9 @@ onBeforeUnmount(() => {
               打开 GitHub
             </Button>
           </div>
-          <p v-if="!normalizedRoot" class="text-[11px] text-amber-500">尚未设置下载路径，请点击上方“下载路径”选择本地资源文件夹。</p>
+          <p v-if="!normalizedRoot" class="text-[11px] text-amber-500">
+            {{ canPickDirectory ? "尚未设置下载路径，请点击上方“资源路径”选择本地资源文件夹。" : "下载路径尚未就绪，请稍后重试或重新打开模型管理。" }}
+          </p>
         </div>
 
         <div class="border-border/50 border-t" />
@@ -524,7 +533,7 @@ onBeforeUnmount(() => {
           <div class="flex items-start gap-2">
             <Download class="text-primary mt-0.5 size-3.5 shrink-0" />
             <div class="min-w-0 flex-1">
-              <p class="text-muted-foreground text-[11px]">保存到资源目录</p>
+              <p class="text-muted-foreground text-[11px]">{{ canPickDirectory ? "保存到资源目录" : "保存到应用私有存储目录" }}</p>
               <p class="truncate font-mono text-xs" :title="targetPath">{{ targetPath }}</p>
             </div>
           </div>

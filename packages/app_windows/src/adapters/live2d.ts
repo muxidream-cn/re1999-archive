@@ -18,6 +18,8 @@ import type {
 
 export const createWindowsLive2DAdapter = (): Live2DResourceAdapter => ({
   supported: true,
+  storageMode: "filesystem",
+  canPickDirectory: true,
   canDownloadRemote: true,
   canUseDesktopPet: true,
   pickDirectory: async () => {

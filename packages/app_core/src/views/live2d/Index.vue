@@ -55,8 +55,11 @@ const resourcePath = computed(() => settings.getValue("live2d.resourcePath") ?? 
 const adapterSupported = adapter.supported
 const canDownloadRemote = adapter.canDownloadRemote
 const canUseDesktopPet = adapter.canUseDesktopPet
-/** 浏览器资源模式：支持读取资源但不支持桌宠（Web 端） */
-const browserResourceMode = adapterSupported && !canUseDesktopPet
+const canPickDirectory = adapter.canPickDirectory
+/** 浏览器资源模式：使用 IndexedDB 本地库（Web 端） */
+const browserResourceMode = adapterSupported && adapter.storageMode === "indexeddb"
+/** 固定存储目录模式：不能修改资源文件夹，模型只能通过模型管理下载（Android 端） */
+const fixedStorageMode = adapterSupported && adapter.storageMode === "filesystem" && canDownloadRemote && !canPickDirectory
 const downloadDialogOpen = ref(false)
 const webSourceDialogOpen = ref(false)
 const webLocalDialogOpen = ref(false)
@@ -89,7 +92,7 @@ const modelCount = computed(() => modelOptions.value.length)
 const selectedOption = computed(() => modelOptions.value.find((option) => option.key === selectedModelKey.value) ?? null)
 const selectedModel = computed(() => selectedOption.value?.modelPath ?? "")
 const selectedModelRoot = computed(() => selectedOption.value?.root ?? resourcePath.value.trim())
-const needsResourceConfig = computed(() => !resourcePath.value.trim() && !(browserResourceMode && modelCount.value > 0))
+const needsResourceConfig = computed(() => !resourcePath.value.trim() && !browserResourceMode && !fixedStorageMode)
 
 const stageRef = ref<Live2DStageHandle | null>(null)
 const stageStatus = ref<Live2DStageStatus>("loading")
@@ -176,13 +179,16 @@ const pickBrowserModelKey = (options: readonly ModelOption[], preferred = ""): s
 /** 资源名词：Web 端称为“来源”，桌面端称为“目录” */
 const resourceNoun = computed(() => (browserResourceMode ? "来源" : "目录"))
 const listErrorTitle = computed(() => (browserResourceMode ? "无法从模型来源加载模型" : "无法从资源目录加载模型"))
-const settingsActionLabel = computed(() => (browserResourceMode ? "配置来源" : "更换目录"))
+const settingsActionLabel = computed(() => {
+  if (browserResourceMode) return "配置来源"
+  return canPickDirectory ? "更换目录" : "前往设置"
+})
 
 const statusText = computed(() => {
   if (!adapterSupported) return "平台不支持"
   if (listing.value) return `扫描${resourceNoun.value}中`
   if (listError.value) return `${resourceNoun.value}不可用`
-  if (!browserResourceMode && !resourcePath.value.trim()) return `未配置${resourceNoun.value}`
+  if (!browserResourceMode && !fixedStorageMode && !resourcePath.value.trim()) return `未配置${resourceNoun.value}`
   if (!selectedModel.value) return "未选择模型"
   if (stageStatus.value === "loading") return "加载立绘中"
   if (stageStatus.value === "error") return "加载失败"
@@ -202,7 +208,7 @@ const goToSettings = () => {
 const downloadButtonHint = computed(() => {
   if (!adapterSupported || !canDownloadRemote) return "当前平台暂不支持下载远程 Live2D 模型"
   if (listing.value) return "正在扫描本地模型，请稍候"
-  if (!resourcePath.value.trim()) return "打开下载弹窗并配置下载路径"
+  if (!resourcePath.value.trim()) return fixedStorageMode ? "正在准备 Live2D 存储目录，请稍候" : "打开下载弹窗并配置下载路径"
   return "从 GitHub 选择并下载 Live2D 模型"
 })
 
@@ -443,7 +449,9 @@ const loadModels = async (preferredModel?: string, preferredRoot?: string) => {
     models.value = result
     if (!result.length) {
       selectedModelKey.value = ""
-      listError.value = "该目录下未发现符合格式的模型文件夹（例如 repo/role/role.model3.json 或 role/role.model3.json）"
+      if (!fixedStorageMode) {
+        listError.value = "该目录下未发现符合格式的模型文件夹（例如 repo/role/role.model3.json 或 role/role.model3.json）"
+      }
       return
     }
     if (preferredModel && result.includes(preferredModel)) {
@@ -595,7 +603,7 @@ onBeforeUnmount(() => {
           <Button
             v-if="adapterSupported && canDownloadRemote"
             size="sm"
-            :disabled="listing || !adapterSupported || !canDownloadRemote"
+            :disabled="listing || !adapterSupported || !canDownloadRemote || (fixedStorageMode && !resourcePath.trim())"
             :title="downloadButtonHint"
             @click="openDownloadDialog"
           >
@@ -765,6 +773,30 @@ onBeforeUnmount(() => {
           <Button size="sm" @click="webSourceDialogOpen = true">
             <Settings2 class="size-3.5" />
             打开模型源
+          </Button>
+        </div>
+      </Card>
+
+      <Card
+        v-else-if="fixedStorageMode && !modelCount && !listing && !listError"
+        class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl"
+      >
+        <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
+          <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
+            <FolderOpen class="size-6" />
+          </div>
+          <p class="text-sm font-medium">{{ resourcePath.trim() ? "暂无已下载的 Live2D 模型" : "正在准备 Live2D 存储目录" }}</p>
+          <p class="text-muted-foreground text-xs leading-relaxed">
+            {{
+              resourcePath.trim()
+                ? "请通过「模型管理」选择 GitHub 模型源并按需下载模型，下载的模型会保存到应用私有存储目录。"
+                : "正在初始化应用私有存储目录，请稍候。"
+            }}
+          </p>
+          <Button size="sm" :disabled="!resourcePath.trim()" @click="downloadDialogOpen = true">
+            <Loader v-if="!resourcePath.trim()" class="size-3.5 animate-spin" />
+            <Settings2 v-else class="size-3.5" />
+            {{ resourcePath.trim() ? "管理模型" : "准备中..." }}
           </Button>
         </div>
       </Card>

@@ -18,6 +18,7 @@ export type {
   Live2DSource,
   Live2DSourceRef,
   Live2DResourceAdapter,
+  Live2DStorageMode,
   RemoteLive2DModelInfo,
   RemoteLive2DModelKind,
   StartLive2DDownloadRequest,
@@ -47,6 +48,8 @@ const unsupported = (message: string): Promise<never> => Promise.reject(new Erro
 /** 未注入平台实现时的默认适配器：明确提示当前平台暂不支持，避免调用方崩溃 */
 const unsupportedLive2DAdapter: Live2DResourceAdapter = {
   supported: false,
+  storageMode: "filesystem",
+  canPickDirectory: false,
   canDownloadRemote: false,
   canUseDesktopPet: false,
   pickDirectory: () => unsupported("当前平台暂不支持选择本地 Live2D 资源目录"),
