@@ -40,7 +40,7 @@ https://github.com/muxidream-cn/re1999-character-toolkit/releases/latest/downloa
 
 清单由工具仓发布流水线生成并托管到 GitHub Releases：`version` 为语义化版本（如 `0.1.0`），内嵌 `model` 元信息，`files[].url` 指向 HuggingFace 镜像固定提交（ONNX）与本版本 tag 的 Release 资产（识别模型文件）。
 
-本地组装模型包（默认输出到仓库根 `recognition-model-pack/`，已加入 `.gitignore`）：
+本地组装模型包（默认输出到 `packages/app_server/recognition-model-pack/`，已加入 `.gitignore`）：
 
 ```bash
 node scripts/build-recognition-model-pack.mjs
@@ -208,18 +208,18 @@ recognition-model-pack/
 
    ```bash
    <re1999-clf venv python> scripts/dump-recognition-baseline.py <图片...> \
-       --out recognition-model-pack/recognition-baseline.json
+       --out packages/app_server/recognition-model-pack/recognition-baseline.json
    ```
 
 2. 在 Windows 上先安装一次模型（识别页下载或设置页版本管理），模型目录一般为
    `%LOCALAPPDATA%\com.muxidream.re1999archive\recognition\current`（当前发布版本为 `0.1.0`）；
-   也可直接指向本地组装包 `recognition-model-pack` 做测试。
+   也可直接指向本地组装包 `packages/app_server/recognition-model-pack` 做测试。
 
 3. 运行 Rust 对拍测试（未设置环境变量时自动跳过）：
 
    ```powershell
    $env:RE1999_RECOGNITION_TEST_MODEL_DIR = "$env:LOCALAPPDATA\com.muxidream.re1999archive\recognition\current"
-   $env:RE1999_RECOGNITION_TEST_BASELINE = "recognition-model-pack\recognition-baseline.json"
+   $env:RE1999_RECOGNITION_TEST_BASELINE = "packages/app_server/recognition-model-pack/recognition-baseline.json"
    cargo test --manifest-path packages/app_tauri/Cargo.toml --lib recognition::tests -- --nocapture
    ```
 
@@ -237,6 +237,17 @@ recognition-model-pack/
    （`check:type` 会带出 `app_core` 中 `useSelect.ts` / `useSelectStore.ts` 的既有类型错误，与本功能无关。）
 
 5. 手动冒烟：`pnpm dev:desktop`，依次验证未安装引导 → 识别页首次下载 → 选图/拖入识别 → 头框叠加与候选/实时角色名展示 → 设置页「角色识别」资源文件夹（选择/打开/重置/修改后刷新状态）与「管理模型」版本列表（缓存、刷新、切换、更新、删除、进度与取消）→ 删除模型后状态与缓存复位。
+
+## 服务端向量自动更新（app_server）
+
+- 服务端默认模型目录为 `packages/app_server/recognition-model-pack/`（由 `RECOGNITION_MODEL_DIR` 覆盖，相对路径按启动目录解析）；目录需可写且持久化，不能放在发布覆盖的产物目录里。
+- 服务端仅自动更新向量文件（`review_model/review_embeddings.f32`、`review_model/review_labels.json`）及清单中的版本/阈值/元信息，不自动更新 ONNX 模型；远端 `encoder`、`headModel`、`ccipSize`、`dim` 或 ONNX 文件哈希任一变化视为不兼容，跳过更新并立即邮件提醒管理员（同一版本不重复提醒）。
+- 本机模型目录缺少 `manifest.json` 时会在首次检查（启动 30 秒后或管理接口触发）自动引导初始化：缺失的 ONNX 模型与向量文件按远端清单自动下载（ONNX 使用清单内的 hf-mirror 地址，向量支持 `RECOGNITION_UPDATE_ASSET_BASE_URL` 镜像），校验字节数与 SHA256 后写入清单；已存在但大小/SHA256 与远端清单不一致的文件不会被覆盖，直接按不兼容处理、停止重试并邮件提醒管理员（同一版本不重复提醒）。每个文件校验通过后立即原子落盘，后续文件失败（例如向量下载失败）时已下载的模型不会丢弃、下次只补缺失项；旧版本更新器遗留在 `.recognition-staging/staging/` 下且校验通过的文件也会被复用，初始化成功后清理该暂存目录。
+- 更新源默认 `https://github.com/muxidream-cn/re1999-character-toolkit/releases/latest/download/manifest.json`，可用 `RECOGNITION_UPDATE_MANIFEST_URL` 覆盖，`RECOGNITION_UPDATE_ASSET_BASE_URL` 可替换为镜像下载前缀。GitHub 不可达时默认通过 `RECOGNITION_UPDATE_GITHUB_PROXY`（默认 `https://gh-proxy.com/`）访问 `github.com` 清单、向量文件及 Release 资源重定向；设为空字符串则直连 GitHub，也可配置自建代理前缀。ONNX 使用清单内的 hf-mirror 地址，不经过 GitHub 代理。
+- 管理接口（需管理员权限）：`GET /wallpaper/recognition/model/status` 查看本机清单、引擎加载状态与更新器状态，返回的 `modelDir` / `manifestPath` 为相对仓库根目录的路径（错误信息中的模型目录同样脱敏为相对路径）；`POST /wallpaper/recognition/model/update` 立即触发一次检查。
+- 定时任务由 `src/utils/timedTask.ts` 统一调度（仅保留角色识别更新任务）：默认启动 30 秒后检查一次，之后每 60 分钟检查一次（`RECOGNITION_AUTO_UPDATE`、`RECOGNITION_UPDATE_CHECK_ON_START`、`RECOGNITION_UPDATE_INTERVAL_MINUTES` 可调）。
+- 下载先写入模型目录 `.recognition-staging/`，按清单校验字节数/SHA256/标签数量/向量长度后，在引擎排他锁内卸载模型并原子替换 `review_model/` 与 `manifest.json`；旧版本备份在 `.recognition-backup/`（保留一份），更新日志 `.recognition-update-journal.json` 用于启动时崩溃恢复。向量文件与模型目录已加入 `nodemon.json` 忽略列表，更新不会触发服务重启。
+- 失败后每 5 分钟重试（`RECOGNITION_UPDATE_RETRY_MINUTES`），连续失败 10 次（`RECOGNITION_UPDATE_MAX_FAILURES`）邮件提醒管理员并停止本轮重试，等下一个 60 分钟定时周期重新尝试；重试期间不阻塞识别请求。
 
 ## 前端接入
 
