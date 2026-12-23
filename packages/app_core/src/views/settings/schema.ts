@@ -112,6 +112,16 @@ export const SETTINGS = {
     applyOnStartup: true,
     applyValue: (value: boolean) => setAppCloseAsk(Boolean(value)),
   },
+  "general.githubToken": {
+    label: "GitHub Token",
+    description:
+      "可选的 GitHub 个人访问令牌，供 Live2D 远程资源与角色识别的 GitHub API 请求使用（匿名每小时 60 次，带 Token 每小时 5000 次）；保存在当前设备本地，留空时回退到 GITHUB_TOKEN 环境变量",
+    valueType: "string",
+    default: "",
+    storage: "local",
+    apply: "live",
+    normalize: (value: string) => String(value ?? "").trim(),
+  },
   "general.backgroundImage": {
     label: "背景图",
     description: "空值(null)表示从未设置，浅色模式下会随机取一张；空字符串表示用户主动清除；字符串为已设置的图片地址",

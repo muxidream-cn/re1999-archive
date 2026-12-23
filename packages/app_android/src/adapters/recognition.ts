@@ -11,6 +11,7 @@ import {
   type RecognitionScanResult,
   type RecognitionVersionList,
 } from "@app/core/adapters/recognition"
+import { getGithubTokenSetting } from "@app/core/utils/githubToken"
 import { convertFileSrc, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { appLocalDataDir, join } from "@tauri-apps/api/path"
@@ -79,7 +80,11 @@ const decodePercentOnce = (value: string) => {
  */
 const displayNameOf = (uri: string) => {
   // 兼容 JSON/正则转义的斜杠：\/、\\、\u002F、\u005C
-  let value = uri.replace(/\\+\//g, "/").replace(/\\\\/g, "/").replace(/\\u002f/gi, "/").replace(/\\u005c/gi, "/")
+  let value = uri
+    .replace(/\\+\//g, "/")
+    .replace(/\\\\/g, "/")
+    .replace(/\\u002f/gi, "/")
+    .replace(/\\u005c/gi, "/")
   for (let pass = 0; pass < 4; pass += 1) {
     const next = decodePercentOnce(value)
     if (next === value) break
@@ -204,7 +209,11 @@ export const createAndroidRecognitionAdapter = (): RecognitionAdapter => ({
   cloudMaxImageMb: 10,
   getModelStatus: () => invoke<RecognitionModelStatus>("get_recognition_model_status"),
   installModel: () => invoke<RecognitionModelStatus>("install_recognition_models"),
-  listVersions: (options) => invoke<RecognitionVersionList>("list_recognition_versions", { refresh: options?.refresh ?? false }),
+  listVersions: (options) =>
+    invoke<RecognitionVersionList>("list_recognition_versions", {
+      refresh: options?.refresh ?? false,
+      token: getGithubTokenSetting(),
+    }),
   applyVersion: (version) => invoke<RecognitionModelStatus>("apply_recognition_version", { version }),
   removeVersion: (version) => invoke<RecognitionModelStatus>("remove_recognition_version", { version }),
   cancelInstall: () => invoke<void>("cancel_recognition_model_install"),

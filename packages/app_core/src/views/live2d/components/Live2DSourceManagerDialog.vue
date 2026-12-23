@@ -4,6 +4,8 @@ import { toast } from "vue-sonner"
 
 import { getLive2DAdapter, type GithubRepositoryInfo, type Live2DSource } from "@app/core/adapters/live2d"
 import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
+import { clearGithubListingCache } from "@app/core/utils/githubListingCache"
+import { buildLive2DModelsCacheKey } from "@app/core/utils/live2dRemoteListing"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
@@ -12,7 +14,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import Live2DSourceFolderBrowser from "./Live2DSourceFolderBrowser.vue"
 
+import type { Live2DSourceChange } from "@app/core/utils/live2dSource"
+
 const open = defineModel<boolean>("open", { default: false })
+const emit = defineEmits<{
+  (event: "change", payload: Live2DSourceChange): void
+}>()
 const sourceStore = useLive2DSourceStore()
 const adapter = getLive2DAdapter()
 
@@ -32,6 +39,7 @@ const pendingSwitchSourceId = ref("")
 let branchSeed = 0
 
 const pendingSwitchSource = computed(() => sourceStore.sources.find((source) => source.id === pendingSwitchSourceId.value) ?? null)
+const clearingSourceId = ref("")
 
 const resetAddForm = () => {
   repoInput.value = ""
@@ -98,13 +106,23 @@ const startEditBranch = (source: Live2DSource) => {
   void loadBranches(source.owner, source.repo, source.branch)
 }
 
-const saveBranch = (source: Live2DSource) => {
+const saveBranch = async (source: Live2DSource) => {
   const nextBranch = branchDraft.value.trim()
   if (!nextBranch) return
+  const previous = source
   const updated = sourceStore.switchSourceBranch(source.id, nextBranch)
   if (!updated) return
-  toast.success(`已切换 ${updated.repoName} 分支为 ${updated.branch}`)
   cancelEditBranch()
+  clearGithubListingCache(buildLive2DModelsCacheKey(previous))
+  // 分支变更后原来源 ID 不再存在，清掉旧分支的缓存避免成为孤儿数据
+  try {
+    await adapter.clearSourceCache?.(previous)
+  } catch (error) {
+    console.error("清除旧分支缓存失败:", error)
+    toast.error(error instanceof Error ? error.message : "清除旧分支缓存失败")
+  }
+  emit("change", { action: "branch", source: updated, previous })
+  toast.success(`已切换 ${updated.repoName} 分支为 ${updated.branch}`)
 }
 
 const startAddSource = () => {
@@ -144,14 +162,20 @@ const handleSave = () => {
     branch: branchName,
     rolesPath: path,
   })
-  toast.success(`已保存下载源 ${source.repoName}`)
+  emit("change", { action: "add", source, previous: null })
+  toast.success(`已保存模型源 ${source.repoName}`)
   mode.value = "list"
   resetAddForm()
   open.value = false
 }
 
 const requestUseSource = (source: Live2DSource) => {
-  if (sourceStore.selectedSourceId === source.id) return
+  if (sourceStore.selectedSourceId === source.id) {
+    pendingSwitchSourceId.value = ""
+    // 已选中的源再次点击时也通知外部重新应用（Web 端用于从本地库切回该源）
+    emit("change", { action: "select", source, previous: source })
+    return
+  }
   if (pendingSwitchSourceId.value === source.id) {
     pendingSwitchSourceId.value = ""
     return
@@ -163,17 +187,30 @@ const requestUseSource = (source: Live2DSource) => {
 const confirmUseSource = () => {
   const source = pendingSwitchSource.value
   if (!source) return
+  const previous = sourceStore.selectedSource
   sourceStore.selectSource(source.id)
   pendingSwitchSourceId.value = ""
   open.value = false
-  toast.success(`已切换下载源 ${source.owner}/${source.repo}`)
+  emit("change", { action: "select", source, previous })
+  toast.success(`已切换模型源 ${source.owner}/${source.repo}`)
 }
 
-const handleRemoveSource = (source: Live2DSource) => {
+const handleRemoveSource = async (source: Live2DSource) => {
   if (pendingSwitchSourceId.value === source.id) pendingSwitchSourceId.value = ""
   if (editingBranchSourceId.value === source.id) cancelEditBranch()
   sourceStore.removeSource(source.id)
-  toast.success(`已移除下载源 ${source.repoName}`)
+  clearGithubListingCache(buildLive2DModelsCacheKey(source))
+  toast.success(`已移除模型源 ${source.repoName}`)
+  clearingSourceId.value = source.id
+  try {
+    await adapter.clearSourceCache?.(source)
+  } catch (error) {
+    console.error("清除模型源缓存失败:", error)
+    toast.error(error instanceof Error ? error.message : "清除该模型源缓存失败")
+  } finally {
+    clearingSourceId.value = ""
+    emit("change", { action: "remove", source: sourceStore.selectedSource, previous: source })
+  }
 }
 
 watch(branch, (next, previous) => {
@@ -211,7 +248,7 @@ watch(open, (visible) => {
                 {{
                   mode === "add"
                     ? "输入 GitHub 仓库地址，选择 live2d 角色目录的父级文件夹。"
-                    : "下载源保存在本地浏览器存储中，可切换来源与分支，并按角色文件夹读取模型。"
+                    : "模型源保存在当前设备本地存储中，可切换来源与分支，并按角色文件夹读取模型。"
                 }}
               </DialogDescription>
             </DialogHeader>
@@ -222,10 +259,10 @@ watch(open, (visible) => {
       <div class="flex max-h-[64vh] flex-col gap-4 overflow-y-auto px-5 py-4">
         <template v-if="mode === 'list'">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-muted-foreground text-xs">共保存 {{ sourceStore.sources.length }} 个下载源</p>
+            <p class="text-muted-foreground text-xs">共保存 {{ sourceStore.sources.length }} 个模型源</p>
             <Button size="sm" @click="startAddSource">
               <Plus class="size-3.5" />
-              添加下载源
+              添加模型源
             </Button>
           </div>
 
@@ -244,12 +281,16 @@ watch(open, (visible) => {
                   type="button"
                   class="min-w-0 flex-1 rounded-lg text-left transition-colors"
                   :class="sourceStore.selectedSourceId === source.id ? 'cursor-default' : 'cursor-pointer hover:opacity-85'"
-                  :title="sourceStore.selectedSourceId === source.id ? '当前使用中的下载源' : '点击后确认切换下载源'"
+                  :title="sourceStore.selectedSourceId === source.id ? '当前选中的模型源' : '点击后确认切换模型源'"
                   @click="requestUseSource(source)"
                 >
                   <div class="flex items-center gap-2">
                     <p class="truncate font-mono text-xs font-medium">{{ source.owner }}/{{ source.repo }}</p>
-                    <Badge v-if="sourceStore.selectedSourceId === source.id" variant="default" class="h-5 gap-1 px-1.5 text-[10px]">
+                    <Badge
+                      v-if="adapter.canUseDesktopPet && sourceStore.selectedSourceId === source.id"
+                      variant="default"
+                      class="h-5 gap-1 px-1.5 text-[10px]"
+                    >
                       <Check class="size-3" />
                       当前使用
                     </Badge>
@@ -271,7 +312,8 @@ watch(open, (visible) => {
                     variant="ghost"
                     size="icon-sm"
                     class="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    aria-label="删除下载源"
+                    aria-label="删除模型源"
+                    :disabled="clearingSourceId === source.id"
                     @click="handleRemoveSource(source)"
                   >
                     <Trash2 class="size-3.5" />
@@ -320,11 +362,11 @@ watch(open, (visible) => {
             class="border-border/60 bg-background/30 flex flex-col items-center justify-center gap-2 rounded-xl border px-4 py-10 text-center"
           >
             <FolderOpen class="text-muted-foreground size-6" />
-            <p class="text-sm font-medium">还没有保存的下载源</p>
-            <p class="text-muted-foreground text-xs">添加一个 GitHub 仓库并选择角色父级文件夹后即可下载模型。</p>
+            <p class="text-sm font-medium">还没有保存的模型源</p>
+            <p class="text-muted-foreground text-xs">添加一个 GitHub 仓库并选择角色父级文件夹后即可使用其中的模型。</p>
             <Button size="sm" @click="startAddSource">
               <Plus class="size-3.5" />
-              添加下载源
+              添加模型源
             </Button>
           </div>
         </template>
@@ -366,7 +408,7 @@ watch(open, (visible) => {
                 </Badge>
               </div>
               <Select v-model="branch" :disabled="loadingBranches || !branchOptions.length">
-                <SelectTrigger class="w-full font-mono text-xs" aria-label="选择下载源分支">
+                <SelectTrigger class="w-full font-mono text-xs" aria-label="选择模型源分支">
                   <SelectValue :placeholder="loadingBranches ? '正在加载分支列表…' : '请选择分支'" />
                 </SelectTrigger>
                 <SelectContent>

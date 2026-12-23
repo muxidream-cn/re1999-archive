@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { Settings2 } from "@lucide/vue"
+import { FolderOpen, Settings2 } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { getLive2DAdapter } from "@app/core/adapters/live2d"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
 import { openDefaultLive2DPet } from "@app/core/utils/live2dSettings"
-import Live2DSourceManagerDialog from "@app/core/views/live2d/components/Live2DSourceManagerDialog.vue"
+import Live2DDownloadDialog from "@app/core/views/live2d/components/Live2DDownloadDialog.vue"
+import Live2DWebLocalManagerDialog from "@app/core/views/live2d/components/Live2DWebLocalManagerDialog.vue"
+import Live2DWebSourceManagerDialog from "@app/core/views/live2d/components/Live2DWebSourceManagerDialog.vue"
 import { Button } from "@shadcn/ui/button"
 import { Label } from "@shadcn/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
@@ -16,8 +18,15 @@ const settings = useSettings()
 const adapter = getLive2DAdapter()
 const sourceStore = useLive2DSourceStore()
 const open = ref(false)
+const localManagerOpen = ref(false)
+const sourceManagerOpen = ref(false)
 
-const live2dSupported = computed(() => adapter.supported)
+// 适配器在 bootstrap 时注册后不再变化，能力标记直接读取，无需响应式包装
+const adapterSupported = adapter.supported
+const canDownloadRemote = adapter.canDownloadRemote
+const canUseDesktopPet = adapter.canUseDesktopPet
+/** 浏览器资源模式：支持读取资源但不支持桌宠（Web 端） */
+const browserResourceMode = adapterSupported && !canUseDesktopPet
 const resourcePath = computed(() => settings.getValue("live2d.resourcePath") ?? "")
 
 const installedModels = ref<string[]>([])
@@ -30,7 +39,7 @@ const loadInstalledModels = async () => {
   const root = resourcePath.value.trim()
   const seed = ++loadSeed
   loadError.value = ""
-  if (!root || !adapter.supported) {
+  if (!root || !adapterSupported || !canUseDesktopPet) {
     installedModels.value = []
     loadingModels.value = false
     return
@@ -85,7 +94,7 @@ const petAutoStart = computed({
 
 /** 默认桌宠模型行的状态提示 */
 const modelHint = computed(() => {
-  if (!live2dSupported.value) return "当前平台暂不支持读取本地 Live2D 模型"
+  if (!canUseDesktopPet) return "当前平台暂不支持读取本地 Live2D 模型"
   if (!resourcePath.value.trim()) return "请先配置 Live2D 资源文件夹"
   if (loadingModels.value) return "正在扫描本地模型…"
   if (loadError.value) return loadError.value
@@ -96,18 +105,42 @@ const modelHint = computed(() => {
 
 <template>
   <div class="divide-y">
-    <div class="flex items-center justify-between gap-6 py-4">
+    <template v-if="browserResourceMode">
+      <div class="flex items-center justify-between gap-6 py-4">
+        <div class="flex min-w-0 flex-col gap-1">
+          <Label class="text-sm">管理本地模型</Label>
+          <p class="text-muted-foreground text-xs">导入本地模型文件夹、删除已导入模型并查看浏览器本地存储占用</p>
+        </div>
+        <Button variant="outline" size="sm" class="shrink-0" @click="localManagerOpen = true">
+          <FolderOpen class="size-3.5" />
+          管理
+        </Button>
+      </div>
+
+      <div class="flex items-center justify-between gap-6 py-4">
+        <div class="flex min-w-0 flex-col gap-1">
+          <Label class="text-sm">管理 GitHub 模型</Label>
+          <p class="text-muted-foreground text-xs">管理 GitHub 模型源，获取、下载或删除 Live2D 模型；默认不请求，远程列表缓存 1 天</p>
+        </div>
+        <Button variant="outline" size="sm" class="shrink-0" @click="sourceManagerOpen = true">
+          <Settings2 class="size-3.5" />
+          管理
+        </Button>
+      </div>
+    </template>
+
+    <div v-if="canDownloadRemote" class="flex items-center justify-between gap-6 py-4">
       <div class="flex min-w-0 flex-col gap-1">
-        <Label class="text-sm">GitHub 下载源</Label>
-        <p class="text-muted-foreground text-xs">存储 Live2D 模型的 GitHub 仓库源，已保存 {{ sourceStore.sources.length }} 个</p>
+        <Label class="text-sm">管理 GitHub 模型</Label>
+        <p class="text-muted-foreground text-xs">管理 GitHub 模型源，获取、下载或删除 Live2D 模型，已保存 {{ sourceStore.sources.length }} 个源</p>
       </div>
       <Button variant="outline" size="sm" class="shrink-0" @click="open = true">
         <Settings2 class="size-3.5" />
-        管理源
+        管理
       </Button>
     </div>
 
-    <template v-if="live2dSupported">
+    <template v-if="canUseDesktopPet">
       <div class="flex items-center justify-between gap-6 py-4">
         <div class="flex min-w-0 flex-col gap-1">
           <Label class="text-sm" title="用于 Live2D 页面首次加载与桌宠开启时打开的默认桌宠模型">默认桌宠模型</Label>
@@ -145,5 +178,13 @@ const modelHint = computed(() => {
     </template>
   </div>
 
-  <Live2DSourceManagerDialog v-model:open="open" />
+  <Live2DDownloadDialog
+    v-if="canDownloadRemote"
+    v-model:open="open"
+    :resource-path="resourcePath"
+    :installed-models="installedModels"
+    @deleted="loadInstalledModels"
+  />
+  <Live2DWebLocalManagerDialog v-if="browserResourceMode" v-model:open="localManagerOpen" />
+  <Live2DWebSourceManagerDialog v-if="browserResourceMode" v-model:open="sourceManagerOpen" />
 </template>

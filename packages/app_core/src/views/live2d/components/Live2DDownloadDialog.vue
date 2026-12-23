@@ -4,9 +4,12 @@ import { toast } from "vue-sonner"
 
 import { getLive2DAdapter, type Live2DSource, type RemoteLive2DModelInfo } from "@app/core/adapters/live2d"
 import { openUrl } from "@app/core/adapters/utils"
+import useGithubListingCache from "@app/core/hooks/useGithubListingCache"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
 import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
+import { formatCacheTime } from "@app/core/utils/live2dCache"
+import { buildLive2DModelsCacheKey, isRemoteLive2DModelInfoList, normalizeRemoteLive2DModels } from "@app/core/utils/live2dRemoteListing"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
@@ -36,9 +39,6 @@ const settings = useSettings()
 const sourceStore = useLive2DSourceStore()
 const downloadStore = useLive2DDownloadStore()
 
-const remoteModels = ref<RemoteLive2DModelInfo[]>([])
-const loadingRemote = ref(false)
-const remoteError = ref("")
 const searchQuery = ref("")
 const selectedModel = ref("")
 const startError = ref("")
@@ -46,22 +46,6 @@ const startingJob = ref(false)
 const deletingPath = ref("")
 const pickingResourcePath = ref(false)
 const sourceManagerOpen = ref(false)
-
-const roleCache = new Map<string, RemoteLive2DModelInfo[]>()
-let listRequestId = 0
-
-const ROLE_CACHE_VERSION = "inspect-v3"
-const roleCacheKey = (sourceId: string) => `${ROLE_CACHE_VERSION}:${sourceId}`
-
-const isRemoteModelInfo = (value: unknown): value is RemoteLive2DModelInfo => {
-  if (!value || typeof value !== "object") return false
-  const model = value as Partial<RemoteLive2DModelInfo>
-  return (
-    typeof model.name === "string" &&
-    typeof model.supported === "boolean" &&
-    (model.kind === "live2d" || model.kind === "spine" || model.kind === "unknown")
-  )
-}
 
 const getErrorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const normalizedRoot = computed(() => props.resourcePath.trim())
@@ -79,6 +63,35 @@ const toSourceRef = (source: Live2DSource) => ({
   branch: source.branch,
   rolesPath: source.rolesPath,
 })
+
+/** 远程角色列表缓存：默认读本地缓存不请求，仅点击刷新才请求并覆盖（缓存 1 天） */
+const {
+  data: remoteListingData,
+  loading: loadingRemote,
+  error: remoteError,
+  fetchedAt: remoteListingFetchedAt,
+  stale: remoteListingStale,
+  fromCache: remoteListingFromCache,
+  refresh: refreshRemoteListing,
+  reloadCache: reloadRemoteListingCache,
+} = useGithubListingCache<RemoteLive2DModelInfo[]>({
+  cacheKey: () => {
+    const source = currentSource.value
+    return source && open.value ? buildLive2DModelsCacheKey(source) : ""
+  },
+  validate: isRemoteLive2DModelInfoList,
+  fetcher: async () => {
+    const source = currentSource.value
+    if (!source) throw new Error("尚未选择下载源")
+    const result = await adapter.inspectRemoteModels(toSourceRef(source))
+    if (!isRemoteLive2DModelInfoList(result)) {
+      throw new Error("远程模型列表响应格式无效，请刷新重试或重新启动应用")
+    }
+    return normalizeRemoteLive2DModels(result)
+  },
+})
+
+const remoteModels = computed<readonly RemoteLive2DModelInfo[]>(() => remoteListingData.value ?? [])
 
 const installedSet = computed(() => new Set(props.installedModels))
 
@@ -150,47 +163,11 @@ const resetSelectionFeedback = () => {
   startError.value = ""
 }
 
-const hasSupportedModel = (models: RemoteLive2DModelInfo[], name: string) => models.some((model) => model.name === name && model.supported)
-
-const loadRemoteModels = async (force = false) => {
-  const source = currentSource.value
-  if (!source || loadingRemote.value) return
-  if (!force) {
-    const cached = roleCache.get(roleCacheKey(source.id))
-    if (cached && cached.every(isRemoteModelInfo)) {
-      remoteModels.value = cached
-      remoteError.value = ""
-      if (!hasSupportedModel(cached, selectedModel.value)) selectedModel.value = ""
-      return
-    }
-    if (cached) roleCache.delete(roleCacheKey(source.id))
-  }
-  const requestId = ++listRequestId
-  loadingRemote.value = true
-  remoteError.value = ""
-  try {
-    const result = await adapter.inspectRemoteModels(toSourceRef(source))
-    if (requestId !== listRequestId) return
-    if (!Array.isArray(result) || result.some((model) => !isRemoteModelInfo(model))) {
-      throw new Error("远程模型列表响应格式无效，请刷新重试或重新启动应用")
-    }
-    const normalized = [...new Map(result.map((model) => [model.name, model])).values()].sort((left, right) => left.name.localeCompare(right.name))
-    roleCache.set(roleCacheKey(source.id), normalized)
-    remoteModels.value = normalized
-    if (!hasSupportedModel(normalized, selectedModel.value)) selectedModel.value = ""
-  } catch (error) {
-    if (requestId !== listRequestId) return
-    remoteError.value = getErrorMessage(error)
-    console.error("获取远程 Live2D 角色列表失败:", error)
-  } finally {
-    if (requestId === listRequestId) loadingRemote.value = false
-  }
-}
+const hasSupportedModel = (models: readonly RemoteLive2DModelInfo[], name: string) => models.some((model) => model.name === name && model.supported)
 
 const refreshRemoteModels = () => {
-  const source = currentSource.value
-  if (source) roleCache.delete(roleCacheKey(source.id))
-  void loadRemoteModels(true)
+  if (!currentSource.value || loadingRemote.value) return
+  void refreshRemoteListing()
 }
 
 const selectModel = (model: RemoteLive2DModelInfo) => {
@@ -275,11 +252,11 @@ const resetRemoteState = () => {
   selectedModel.value = ""
   searchQuery.value = ""
   resetSelectionFeedback()
-  listRequestId += 1
-  loadingRemote.value = false
-  remoteModels.value = []
-  remoteError.value = ""
 }
+
+watch(remoteModels, (models) => {
+  if (!hasSupportedModel(models, selectedModel.value)) selectedModel.value = ""
+})
 
 watch(open, (visible) => {
   if (!visible) {
@@ -290,21 +267,20 @@ watch(open, (visible) => {
     resetRemoteState()
     return
   }
-  void loadRemoteModels()
+  reloadRemoteListingCache()
 })
 
 watch(
   () => sourceStore.selectedSourceId,
   () => {
     resetRemoteState()
-    if (open.value && currentSource.value) void loadRemoteModels()
   }
 )
 
 watch(selectedModel, resetSelectionFeedback)
 
 onBeforeUnmount(() => {
-  listRequestId += 1
+  // 卸载时不再需要手动取消请求，缓存 hook 会在作用域销毁时忽略过期响应
 })
 </script>
 
@@ -317,11 +293,11 @@ onBeforeUnmount(() => {
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 relative border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="bg-primary/15 text-primary ring-primary/25 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
-            <Download class="size-5" />
+            <Settings2 class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
             <DialogHeader class="gap-1">
-              <DialogTitle class="text-base font-semibold tracking-tight">下载 Live2D 模型</DialogTitle>
+              <DialogTitle class="text-base font-semibold tracking-tight">管理 Live2D 模型</DialogTitle>
               <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
                 从自定义的 GitHub 下载源选择角色 live2d 文件下载，如下载失败可自行下载并导入。
               </DialogDescription>
@@ -345,11 +321,11 @@ onBeforeUnmount(() => {
               >
                 <Loader v-if="pickingResourcePath" class="size-3.5 animate-spin" />
                 <FolderOpen v-else class="size-3.5" />
-                {{ pickingResourcePath ? "选择中..." : "下载路径" }}
+                {{ pickingResourcePath ? "选择中..." : "资源路径" }}
               </Button>
               <Button variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" @click="sourceManagerOpen = true">
                 <Settings2 class="size-3.5" />
-                管理源
+                GitHub 源
               </Button>
             </div>
           </div>
@@ -403,9 +379,17 @@ onBeforeUnmount(() => {
         <!-- <p class="text-muted-foreground text-[11px] leading-relaxed">
           列表会预检查角色目录内的文件结构，Spine 等非 Live2D 资源会标记为暂不支持且不可选择。
         </p> -->
-        <div class="text-muted-foreground flex items-center justify-between text-[11px]">
-          <span>共 {{ remoteModels.length }} 个远程角色目录</span>
-          <span v-if="searchQuery.trim()">匹配 {{ filteredModels.length }} 个</span>
+        <div class="text-muted-foreground flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+          <span class="flex items-center gap-2">
+            <span>共 {{ remoteModels.length }} 个远程角色目录</span>
+            <span v-if="searchQuery.trim()">匹配 {{ filteredModels.length }} 个</span>
+          </span>
+          <span v-if="remoteListingFetchedAt" class="flex items-center gap-1">
+            <span>列表缓存于 {{ formatCacheTime(remoteListingFetchedAt) }}</span>
+            <Badge v-if="remoteListingStale" variant="outline" class="h-4 px-1 text-[9px]">已过期，可刷新</Badge>
+            <Badge v-else-if="remoteListingFromCache" variant="secondary" class="h-4 px-1 text-[9px]">缓存</Badge>
+          </span>
+          <span v-else-if="currentSource && !loadingRemote && !remoteError">尚未缓存远程列表，点击「刷新列表」获取</span>
         </div>
 
         <div
@@ -442,13 +426,17 @@ onBeforeUnmount(() => {
 
         <div
           v-if="currentSource && !loadingRemote && !remoteError && !remoteModels.length"
-          class="border-border/60 bg-background/30 flex h-56 flex-col items-center justify-center gap-2 rounded-xl border text-center"
+          class="border-border/60 bg-background/30 flex h-56 flex-col items-center justify-center gap-2 rounded-xl border px-4 text-center"
         >
           <FolderOpen class="text-muted-foreground size-6" />
-          <p class="text-sm font-medium">当前父级文件夹下没有可下载的角色目录</p>
-          <Button variant="outline" size="sm" @click="refreshRemoteModels">
-            <RefreshCcw class="size-3.5" />
-            重新加载
+          <template v-if="!remoteListingFetchedAt">
+            <p class="text-sm font-medium">尚未缓存远程角色列表</p>
+            <p class="text-muted-foreground text-xs leading-relaxed">默认不请求 GitHub；点击「刷新列表」获取仓库角色目录（结果缓存 1 天）。</p>
+          </template>
+          <p v-else class="text-sm font-medium">当前父级文件夹下没有可下载的角色目录</p>
+          <Button variant="outline" size="sm" :disabled="loadingRemote" @click="refreshRemoteModels">
+            <RefreshCcw class="size-3.5" :class="{ 'animate-spin': loadingRemote }" />
+            {{ remoteListingFetchedAt ? "重新加载" : "刷新列表" }}
           </Button>
         </div>
 

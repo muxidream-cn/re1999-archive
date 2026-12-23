@@ -1615,6 +1615,7 @@ pub async fn start_live2d_download_job(
     manager: State<'_, Live2DDownloadManager>,
     app: AppHandle,
     request: StartLive2DDownloadRequest,
+    token: Option<String>,
 ) -> Result<Live2DDownloadJob, String> {
     let manager = manager.inner().clone();
     let (canonical_root, root_text) = canonicalize_root(&request.root)?;
@@ -1646,7 +1647,7 @@ pub async fn start_live2d_download_job(
     }
 
     let client = build_client(Duration::from_secs(30))?;
-    let token = github_token();
+    let token = github_token(token);
     let commit_sha = resolve_commit_sha(&client, &source, token.as_deref()).await?;
     let remote_files =
         collect_remote_files(&client, &source, &model_name, &commit_sha, token.as_deref()).await?;

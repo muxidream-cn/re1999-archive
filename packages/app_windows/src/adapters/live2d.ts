@@ -1,3 +1,4 @@
+import { getGithubTokenSetting } from "@app/core/utils/githubToken"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { appConfigDir, join } from "@tauri-apps/api/path"
@@ -40,15 +41,15 @@ export const createWindowsLive2DAdapter = (): Live2DResourceAdapter => ({
     const buffer = await invoke<ArrayBuffer>("read_live2d_file", { root, relativePath })
     return new Uint8Array(buffer)
   },
-  resolveGithubRepository: (input) => invoke<GithubRepositoryInfo>("resolve_github_repository", { input }),
-  listGithubBranches: (owner, repo) => invoke<string[]>("list_github_branches", { owner, repo }),
+  resolveGithubRepository: (input) => invoke<GithubRepositoryInfo>("resolve_github_repository", { input, token: getGithubTokenSetting() }),
+  listGithubBranches: (owner, repo) => invoke<string[]>("list_github_branches", { owner, repo, token: getGithubTokenSetting() }),
   listGithubDirectories: (owner, repo, reference, path) =>
-    invoke<GithubDirectoryListing>("list_github_directories", { owner, repo, reference, path }),
-  listRemoteModels: (source) => invoke<string[]>("list_remote_live2d_models", { source }),
-  inspectRemoteModels: (source) => invoke<RemoteLive2DModelInfo[]>("inspect_remote_live2d_models", { source }),
+    invoke<GithubDirectoryListing>("list_github_directories", { owner, repo, reference, path, token: getGithubTokenSetting() }),
+  listRemoteModels: (source) => invoke<string[]>("list_remote_live2d_models", { source, token: getGithubTokenSetting() }),
+  inspectRemoteModels: (source) => invoke<RemoteLive2DModelInfo[]>("inspect_remote_live2d_models", { source, token: getGithubTokenSetting() }),
   deleteModel: (root, modelPath) => invoke<void>("delete_live2d_model", { root, modelPath }),
   openResourceFolder: (root) => invoke<void>("open_live2d_resource_folder", { root }),
-  startDownloadJob: (request) => invoke<Live2DDownloadJob>("start_live2d_download_job", { request }),
+  startDownloadJob: (request) => invoke<Live2DDownloadJob>("start_live2d_download_job", { request, token: getGithubTokenSetting() }),
   listDownloadJobs: (root) => invoke<Live2DDownloadJob[]>("list_live2d_download_jobs", { root }),
   getDownloadJob: (root, jobId) => invoke<Live2DDownloadJob>("get_live2d_download_job", { root, jobId }),
   resumeDownloadJob: (root, jobId) => invoke<Live2DDownloadJob>("resume_live2d_download_job", { root, jobId }),

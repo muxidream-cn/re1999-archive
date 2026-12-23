@@ -7,16 +7,27 @@ import { SETTINGS, SETTING_KEYS, type SettingItem, type SettingKey, type Setting
 const LEGACY_THEME_STORE_KEY = "ThemeStore"
 
 /** 迁移只在一个进程内执行一次 */
-let legacyThemeMigrated = false
+let legacySettingsMigrated = false
 
 /**
- * 一次性把旧 ThemeStore 的 themeMode / backgroundImage 迁移进设置项
- * - 仅在旧数据存在、且新设置项尚未写入时迁移，不覆盖用户当前值
- * - 迁移后删除旧存储，避免重复执行
+ * 一次性迁移旧存储数据
+ * - 旧 ThemeStore 的 themeMode / backgroundImage 迁入设置项，仅在旧数据存在且新设置项尚未写入时迁移，不覆盖当前值
+ * - 旧键 `live2d.githubToken` 迁入通用设置 `general.githubToken`
  */
-const migrateLegacyThemeStore = () => {
-  if (legacyThemeMigrated) return
-  legacyThemeMigrated = true
+const migrateLegacySettings = () => {
+  if (legacySettingsMigrated) return
+  legacySettingsMigrated = true
+  try {
+    const settingsStore = useSettingsStore()
+    if ("live2d.githubToken" in settingsStore.values) {
+      if (!("general.githubToken" in settingsStore.values)) {
+        settingsStore.values["general.githubToken"] = settingsStore.values["live2d.githubToken"]
+      }
+      delete settingsStore.values["live2d.githubToken"]
+    }
+  } catch (error) {
+    console.warn("旧版 GitHub Token 设置迁移失败，已跳过", error)
+  }
   try {
     const raw = localStorage.getItem(LEGACY_THEME_STORE_KEY)
     if (!raw) return
@@ -79,8 +90,8 @@ export default function useSettings() {
    * - 主题与背景图不在此列：它们由侧边栏统一的 applyTheme 编排点驱动
    */
   const applyStartupSettings = () => {
-    // 旧 ThemeStore 的数据先搬到设置项，再统一应用，避免主题与背景图重置
-    migrateLegacyThemeStore()
+    // 旧 ThemeStore / 旧键数据先搬到设置项，再统一应用，避免主题与背景图重置
+    migrateLegacySettings()
     for (const key of SETTING_KEYS) {
       const item: SettingItem = SETTINGS[key]
       if (item.applyOnStartup) void item.applyValue?.(getValue(key))

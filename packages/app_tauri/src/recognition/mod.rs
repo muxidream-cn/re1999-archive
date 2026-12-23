@@ -95,8 +95,9 @@ pub async fn list_recognition_versions(
     app: AppHandle,
     manager: State<'_, RecognitionManager>,
     refresh: Option<bool>,
+    token: Option<String>,
 ) -> Result<RecognitionVersionList, String> {
-    model_store::list_versions(&app, manager.inner(), refresh.unwrap_or(false)).await
+    model_store::list_versions(&app, manager.inner(), refresh.unwrap_or(false), token).await
 }
 
 /// 切换或更新到指定模型版本

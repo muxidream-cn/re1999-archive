@@ -64,27 +64,44 @@ fn write_cache(root: &Path, cache: &ReleasesCache) {
     }
 }
 
+/// 解析 GitHub 请求使用的 Token：优先使用前端设置中传入的值，留空时回退到 GITHUB_TOKEN 环境变量
+fn resolve_github_token(provided: Option<String>) -> Option<String> {
+    provided
+        .map(|token| token.trim().to_string())
+        .filter(|token| !token.is_empty())
+        .or_else(|| {
+            std::env::var("GITHUB_TOKEN")
+                .ok()
+                .map(|token| token.trim().to_string())
+                .filter(|token| !token.is_empty())
+        })
+}
+
 /// 直接向 GitHub API 请求 Releases 列表（仅一次请求）
-async fn fetch_releases() -> Result<Vec<GithubRelease>, String> {
+async fn fetch_releases(token: Option<&str>) -> Result<Vec<GithubRelease>, String> {
     let client = build_client()?;
-    let response = client
+    let mut request = client
         .get(RECOGNITION_RELEASES_API_URL)
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", "application/vnd.github+json");
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| format!("获取模型版本列表失败：{e}"))?;
     let status = response.status();
     if !status.is_success() {
-        if status.as_u16() == 403 || status.as_u16() == 429 {
+        let code = status.as_u16();
+        if code == 401 {
+            return Err("获取模型版本列表失败：GitHub Token 无效或已过期，请在设置中更新".to_string());
+        }
+        if code == 403 || code == 429 {
             return Err(format!(
-                "获取模型版本列表失败：GitHub 接口请求受限（HTTP {}），请稍后重试",
-                status.as_u16()
+                "获取模型版本列表失败：GitHub 接口请求受限（HTTP {code}），可稍后重试或在设置中填写 GitHub Token"
             ));
         }
-        return Err(format!(
-            "获取模型版本列表失败：HTTP {}",
-            status.as_u16()
-        ));
+        return Err(format!("获取模型版本列表失败：HTTP {code}"));
     }
     let raw = response
         .text()
@@ -190,7 +207,11 @@ fn build_version_list(
 }
 
 /// 读取版本列表：TTL 内或 refresh=false 时使用本地缓存；刷新失败时回退上次缓存并给出提示
-pub async fn list_versions(root: &Path, refresh: bool) -> Result<RecognitionVersionList, String> {
+pub async fn list_versions(
+    root: &Path,
+    refresh: bool,
+    token: Option<String>,
+) -> Result<RecognitionVersionList, String> {
     let cached = read_cache(root);
     let now = unix_now();
     let fresh = cached
@@ -202,7 +223,8 @@ pub async fn list_versions(root: &Path, refresh: bool) -> Result<RecognitionVers
         return Ok(build_version_list(root, &cache, true, None));
     }
 
-    match fetch_releases().await {
+    let token = resolve_github_token(token);
+    match fetch_releases(token.as_deref()).await {
         Ok(releases) => {
             let cache = ReleasesCache {
                 fetched_at: now,

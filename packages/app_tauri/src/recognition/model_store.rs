@@ -1008,10 +1008,11 @@ pub async fn list_versions(
     app: &AppHandle,
     manager: &RecognitionManager,
     refresh: bool,
+    token: Option<String>,
 ) -> Result<RecognitionVersionList, String> {
     let root = manager.resource_root(app)?;
     fs::create_dir_all(&root).map_err(|e| format!("创建角色识别资源目录失败：{e}"))?;
-    releases::list_versions(&root, refresh).await
+    releases::list_versions(&root, refresh, token).await
 }
 
 /// 删除本地已安装版本（支持删除当前生效版本：移除 `current/` 后变为未安装状态）

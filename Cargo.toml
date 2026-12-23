@@ -7,3 +7,8 @@ resolver = "2"
 # 优化项目运行速度
 [profile.dev]
 opt-level = 2
+
+# MSVC 链接器在中文环境下会向 stdout 打印“正在创建库 … 和对象 …”，
+# rustc 的 linker_messages lint 会把它当成告警，这里显式关闭
+[workspace.lints.rust]
+linker_messages = "allow"

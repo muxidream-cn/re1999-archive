@@ -16,8 +16,8 @@ pub const RECOGNITION_REPO_SLUG: &str = "muxidream-cn/re1999-character-toolkit";
 /// GitHub Releases 列表接口（一次请求获取全部版本与资产概要）
 pub const RECOGNITION_RELEASES_API_URL: &str =
     "https://api.github.com/repos/muxidream-cn/re1999-character-toolkit/releases?per_page=30";
-/// Release 列表缓存有效期（秒）：TTL 内重复打开管理弹窗不发网络请求
-pub const RELEASES_CACHE_TTL_SECS: u64 = 600;
+/// Release 列表缓存有效期（秒）：与前端 GitHub 列表缓存统一为 1 天，TTL 内打开管理弹窗不请求网络，点击刷新才重新获取
+pub const RELEASES_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 
 /// 应用数据目录下的识别资源目录名
 pub const RECOGNITION_DIR_NAME: &str = "recognition";

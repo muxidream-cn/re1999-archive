@@ -2,8 +2,8 @@
 import {
   Check,
   CircleAlert,
-  Download,
   FolderOpen,
+  Globe,
   Images,
   Loader,
   PawPrint,
@@ -27,7 +27,10 @@ import {
 import Live2DStage from "@app/core/components/custom/live2d/Live2DStage.vue"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
+import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
+import { WEB_LOCAL_LIVE2D_ROOT } from "@app/core/utils/live2dCache"
 import { pickDefaultLive2DModel } from "@app/core/utils/live2dSettings"
+import { buildGithubSourceRoot } from "@app/core/utils/live2dSource"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Card } from "@shadcn/ui/card"
@@ -35,6 +38,9 @@ import { Input } from "@shadcn/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
 
 import Live2DDownloadDialog from "./components/Live2DDownloadDialog.vue"
+import Live2DWebLocalManagerDialog from "./components/Live2DWebLocalManagerDialog.vue"
+import Live2DWebSourceManagerDialog from "./components/Live2DWebSourceManagerDialog.vue"
+import Live2DWebSourcePanel from "./components/Live2DWebSourcePanel.vue"
 
 import type { Live2DModelInfo, Live2DStageHandle, Live2DStageStatus } from "@app/core/utils/live2d"
 
@@ -42,19 +48,48 @@ const router = useRouter()
 const settings = useSettings()
 const adapter = getLive2DAdapter()
 const downloadStore = useLive2DDownloadStore()
+const sourceStore = useLive2DSourceStore()
 
 const resourcePath = computed(() => settings.getValue("live2d.resourcePath") ?? "")
-const adapterSupported = computed(() => adapter.supported)
-const canDownloadRemote = computed(() => adapter.canDownloadRemote)
-const canUseDesktopPet = computed(() => adapter.canUseDesktopPet)
+// 适配器在 bootstrap 时注册后不再变化，能力标记直接读取，无需响应式包装
+const adapterSupported = adapter.supported
+const canDownloadRemote = adapter.canDownloadRemote
+const canUseDesktopPet = adapter.canUseDesktopPet
+/** 浏览器资源模式：支持读取资源但不支持桌宠（Web 端） */
+const browserResourceMode = adapterSupported && !canUseDesktopPet
 const downloadDialogOpen = ref(false)
+const webSourceDialogOpen = ref(false)
+const webLocalDialogOpen = ref(false)
 const petOpening = ref(false)
 const petSession = ref<Live2DPetSession | null>(null)
 
+interface ModelOption {
+  /** 选择器唯一键：桌面端为模型路径，浏览器端为 `root + 分隔符 + 模型路径` */
+  key: string
+  /** 模型所属资源根 */
+  root: string
+  /** 模型相对目录标识 */
+  modelPath: string
+  /** 浏览器端展示名：`local/<模型>` 或 `<仓库名>/<模型>` */
+  label: string
+}
+
 const models = ref<string[]>([])
-const selectedModel = ref("")
+const browserModelOptions = shallowRef<ModelOption[]>([])
+const selectedModelKey = ref("")
 const listing = ref(false)
 const listError = ref("")
+
+const modelOptions = computed<ModelOption[]>(() => {
+  if (browserResourceMode) return browserModelOptions.value
+  const root = resourcePath.value.trim()
+  return models.value.map((model) => ({ key: model, root, modelPath: model, label: model }))
+})
+const modelCount = computed(() => modelOptions.value.length)
+const selectedOption = computed(() => modelOptions.value.find((option) => option.key === selectedModelKey.value) ?? null)
+const selectedModel = computed(() => selectedOption.value?.modelPath ?? "")
+const selectedModelRoot = computed(() => selectedOption.value?.root ?? resourcePath.value.trim())
+const needsResourceConfig = computed(() => !resourcePath.value.trim() && !(browserResourceMode && modelCount.value > 0))
 
 const stageRef = ref<Live2DStageHandle | null>(null)
 const stageStatus = ref<Live2DStageStatus>("loading")
@@ -115,11 +150,39 @@ const splitModelPath = (model: string) => {
   return index < 0 ? { repo: "", role: normalized } : { repo: normalized.slice(0, index), role: normalized.slice(index + 1) }
 }
 
+/**
+ * 浏览器端模型选项唯一键：不同来源根下允许存在同名模型
+ * @param root 模型所属资源根
+ * @param modelPath 模型相对目录标识
+ */
+const buildModelOptionKey = (root: string, modelPath: string) => JSON.stringify([root, modelPath])
+
+/**
+ * 浏览器端默认选中的模型：优先设置中的默认模型，其次 300301_hujisheng，最后取第一项
+ * @param options 合并后的模型选项
+ * @param preferred 设置中的默认模型路径
+ */
+const pickBrowserModelKey = (options: readonly ModelOption[], preferred = ""): string => {
+  if (!options.length) return ""
+  const wanted = preferred.trim()
+  if (wanted) {
+    const preferredOption = options.find((option) => option.modelPath === wanted)
+    if (preferredOption) return preferredOption.key
+  }
+  const fallback = options.find((option) => option.modelPath === "300301_hujisheng" || option.modelPath.endsWith("/300301_hujisheng"))
+  return fallback?.key ?? options[0]!.key
+}
+
+/** 资源名词：Web 端称为“来源”，桌面端称为“目录” */
+const resourceNoun = computed(() => (browserResourceMode ? "来源" : "目录"))
+const listErrorTitle = computed(() => (browserResourceMode ? "无法从模型来源加载模型" : "无法从资源目录加载模型"))
+const settingsActionLabel = computed(() => (browserResourceMode ? "配置来源" : "更换目录"))
+
 const statusText = computed(() => {
-  if (!adapterSupported.value) return "平台不支持"
-  if (!resourcePath.value.trim()) return "未配置目录"
-  if (listing.value) return "扫描目录中"
-  if (listError.value) return "目录不可用"
+  if (!adapterSupported) return "平台不支持"
+  if (listing.value) return `扫描${resourceNoun.value}中`
+  if (listError.value) return `${resourceNoun.value}不可用`
+  if (!browserResourceMode && !resourcePath.value.trim()) return `未配置${resourceNoun.value}`
   if (!selectedModel.value) return "未选择模型"
   if (stageStatus.value === "loading") return "加载立绘中"
   if (stageStatus.value === "error") return "加载失败"
@@ -137,30 +200,24 @@ const goToSettings = () => {
 }
 
 const downloadButtonHint = computed(() => {
-  if (!adapterSupported.value || !canDownloadRemote.value) return "当前平台暂不支持下载远程 Live2D 模型"
+  if (!adapterSupported || !canDownloadRemote) return "当前平台暂不支持下载远程 Live2D 模型"
   if (listing.value) return "正在扫描本地模型，请稍候"
   if (!resourcePath.value.trim()) return "打开下载弹窗并配置下载路径"
   return "从 GitHub 选择并下载 Live2D 模型"
 })
 
 const openDownloadDialog = () => {
-  if (!adapterSupported.value || !canDownloadRemote.value) return
+  if (!adapterSupported || !canDownloadRemote) return
   if (listing.value) return
   downloadDialogOpen.value = true
 }
 
 const petButtonDisabled = computed(
-  () =>
-    !adapterSupported.value ||
-    !canUseDesktopPet.value ||
-    listing.value ||
-    !resourcePath.value.trim() ||
-    !selectedModel.value ||
-    stageStatus.value !== "ready"
+  () => !adapterSupported || !canUseDesktopPet || listing.value || !resourcePath.value.trim() || !selectedModel.value || stageStatus.value !== "ready"
 )
 
 const petButtonHint = computed(() => {
-  if (!adapterSupported.value || !canUseDesktopPet.value) return "当前平台暂不支持将模型设为桌宠"
+  if (!adapterSupported || !canUseDesktopPet) return "当前平台暂不支持将模型设为桌宠"
   if (listing.value) return "正在扫描本地模型，请稍候"
   if (!resourcePath.value.trim()) return "请先配置 Live2D 资源文件夹"
   if (!selectedModel.value) return "请先选择 Live2D 模型"
@@ -288,7 +345,7 @@ const closePet = async () => {
 }
 
 const subscribePetSession = async () => {
-  if (!canUseDesktopPet.value) return
+  if (!canUseDesktopPet) return
   try {
     unsubscribePetSession = await adapter.subscribeDesktopPetSession((next) => {
       petSession.value = next
@@ -303,53 +360,119 @@ const subscribePetSession = async () => {
   }
 }
 
+/** 浏览器端：分别读取本地库与各个已配置模型源的已缓存模型，再合并到选择器 */
+const collectBrowserModelOptions = async (): Promise<ModelOption[]> => {
+  const tasks: { root: string; prefix: string; request: Promise<string[]> }[] = [
+    { root: WEB_LOCAL_LIVE2D_ROOT, prefix: "local", request: adapter.listModels(WEB_LOCAL_LIVE2D_ROOT) },
+    ...sourceStore.sources.map((source) => {
+      const root = buildGithubSourceRoot(source)
+      return { root, prefix: source.repoName, request: adapter.listModels(root) }
+    }),
+  ]
+  const settled = await Promise.allSettled(tasks.map((task) => task.request))
+  const options: ModelOption[] = []
+  let firstError: unknown = null
+  settled.forEach((result, index) => {
+    const task = tasks[index]!
+    if (result.status === "rejected") {
+      firstError ??= result.reason
+      console.error(`读取模型来源 ${task.root} 缓存失败:`, result.reason)
+      return
+    }
+    for (const modelPath of result.value) {
+      options.push({
+        key: buildModelOptionKey(task.root, modelPath),
+        root: task.root,
+        modelPath,
+        label: `${task.prefix}/${modelPath}`,
+      })
+    }
+  })
+  if (firstError && !options.length) throw firstError
+  return options
+}
+
 /**
  * 扫描资源目录下的模型，优先选择指定模型，其次跟随设置中的默认桌宠模型
+ * - 浏览器端同时读取本地库与所有已配置模型源的已缓存模型，合并展示在选择器中
  * @param preferredModel 下载完成后需要优先选中的模型相对目录标识
+ * @param preferredRoot 优先模型所属资源根（浏览器端用于区分同名模型）
  */
-const loadModels = async (preferredModel?: string) => {
+const loadModels = async (preferredModel?: string, preferredRoot?: string) => {
   listSeed += 1
   const seed = listSeed
   const root = resourcePath.value.trim()
-  stageInfo.value = null
-  stageError.value = ""
-  if (!root) {
+  if (!browserResourceMode && !root) {
     models.value = []
-    selectedModel.value = ""
+    selectedModelKey.value = ""
     listError.value = ""
     return
   }
   if (!adapter.supported) {
     models.value = []
-    selectedModel.value = ""
+    browserModelOptions.value = []
+    selectedModelKey.value = ""
     listError.value = "当前平台暂不支持读取本地 Live2D 资源目录"
     return
   }
   listing.value = true
   listError.value = ""
   try {
+    if (browserResourceMode) {
+      const options = await collectBrowserModelOptions()
+      if (seed !== listSeed) return
+      browserModelOptions.value = options
+      if (!options.length) {
+        selectedModelKey.value = ""
+        return
+      }
+      const preferredKey = preferredModel
+        ? preferredRoot
+          ? buildModelOptionKey(preferredRoot, preferredModel)
+          : (options.find((option) => option.modelPath === preferredModel)?.key ?? "")
+        : ""
+      if (preferredKey && options.some((option) => option.key === preferredKey)) {
+        selectedModelKey.value = preferredKey
+      } else if (!options.some((option) => option.key === selectedModelKey.value)) {
+        selectedModelKey.value = pickBrowserModelKey(options, settings.getValue("live2d.defaultPetModel"))
+      }
+      return
+    }
     const result = await adapter.listModels(root)
     if (seed !== listSeed) return
     models.value = result
     if (!result.length) {
-      selectedModel.value = ""
+      selectedModelKey.value = ""
       listError.value = "该目录下未发现符合格式的模型文件夹（例如 repo/role/role.model3.json 或 role/role.model3.json）"
       return
     }
     if (preferredModel && result.includes(preferredModel)) {
-      selectedModel.value = preferredModel
-    } else if (!result.includes(selectedModel.value)) {
-      selectedModel.value = pickDefaultLive2DModel(result, settings.getValue("live2d.defaultPetModel"))
+      selectedModelKey.value = preferredModel
+    } else if (!result.includes(selectedModelKey.value)) {
+      selectedModelKey.value = pickDefaultLive2DModel(result, settings.getValue("live2d.defaultPetModel"))
     }
   } catch (error) {
     if (seed !== listSeed) return
     models.value = []
-    selectedModel.value = ""
+    browserModelOptions.value = []
+    selectedModelKey.value = ""
     listError.value = error instanceof Error ? error.message : String(error)
     console.error("扫描 Live2D 模型失败:", error)
   } finally {
     if (seed === listSeed) listing.value = false
   }
+}
+
+/**
+ * Web 模型源弹窗内下载/删除/清除缓存后同步刷新主页面模型列表
+ * @param payload
+ * @param payload.action
+ * @param payload.modelName
+ * @param payload.root
+ */
+const handleWebModelsChanged = (payload: { action: "download" | "delete" | "clear"; modelName?: string; root?: string }) => {
+  if (payload.action === "download" && payload.modelName) void loadModels(payload.modelName, payload.root)
+  else void loadModels()
 }
 
 const onStageStatusChange = (next: Live2DStageStatus) => {
@@ -405,7 +528,7 @@ watch(
   }
 )
 
-watch(selectedModel, () => {
+watch(selectedModelKey, () => {
   activeMotion.value = ""
   activeExpression.value = ""
   stageInfo.value = null
@@ -429,20 +552,33 @@ onBeforeUnmount(() => {
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b pb-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2 text-left">
           <span class="text-muted-foreground text-xs">当前模型</span>
-          <Select v-model="selectedModel" :disabled="listing || !models.length">
-            <SelectTrigger class="h-8 w-52" aria-label="选择 Live2D 模型">
+          <Select v-model="selectedModelKey" :disabled="listing || !modelCount">
+            <SelectTrigger class="h-8 w-72 max-w-full sm:w-80" aria-label="选择 Live2D 模型">
               <SelectValue placeholder="未发现模型" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem v-for="model in models" :key="model" :value="model">
-                <span class="flex items-center gap-1.5 font-mono">
-                  <span v-if="splitModelPath(model).repo" class="text-muted-foreground text-[10px]"> {{ splitModelPath(model).repo }}/ </span>
-                  <span>{{ splitModelPath(model).role }}</span>
+              <SelectItem v-for="option in modelOptions" :key="option.key" :value="option.key">
+                <span v-if="browserResourceMode" class="block truncate font-mono text-xs">{{ option.label }}</span>
+                <span v-else class="flex items-center gap-1.5 font-mono">
+                  <span v-if="splitModelPath(option.modelPath).repo" class="text-muted-foreground text-[10px]">
+                    {{ splitModelPath(option.modelPath).repo }}/
+                  </span>
+                  <span>{{ splitModelPath(option.modelPath).role }}</span>
                 </span>
               </SelectItem>
             </SelectContent>
           </Select>
-          <span class="text-muted-foreground font-mono text-[11px]">{{ models.length }} 个模型</span>
+          <Button
+            v-if="!browserResourceMode"
+            variant="ghost"
+            size="sm"
+            title="重新扫描"
+            :disabled="listing || !adapterSupported || !resourcePath.trim()"
+            @click="loadModels()"
+          >
+            <RefreshCcw class="size-3.5" :class="{ 'animate-spin': listing }" />
+          </Button>
+          <span class="text-muted-foreground font-mono text-[11px]">{{ modelCount }} 个模型</span>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -452,15 +588,39 @@ onBeforeUnmount(() => {
             <CircleAlert v-else-if="statusVariant === 'destructive'" class="size-3" />
             {{ statusText }}
           </Badge>
-          <Button size="sm" :disabled="listing || !adapterSupported || !canDownloadRemote" :title="downloadButtonHint" @click="openDownloadDialog">
-            <Download class="size-3.5" />
-            下载模型
+          <Button v-if="browserResourceMode" size="sm" title="添加、切换或删除来自 GitHub 源的模型" @click="webSourceDialogOpen = true">
+            <Settings2 class="size-3.5" />
+            Github 模型
           </Button>
-          <Button variant="outline" size="sm" :disabled="listing || !adapterSupported || !resourcePath.trim()" @click="loadModels()">
-            <RefreshCcw class="size-3.5" :class="{ 'animate-spin': listing }" />
-            重新扫描
+          <Button
+            v-if="adapterSupported && canDownloadRemote"
+            size="sm"
+            :disabled="listing || !adapterSupported || !canDownloadRemote"
+            :title="downloadButtonHint"
+            @click="openDownloadDialog"
+          >
+            <Settings2 class="size-3.5" />
+            模型管理
           </Button>
-          <Button variant="outline" size="sm" :disabled="petButtonDisabled || petOpening" :title="petButtonHint" @click="handleOpenDesktopPet">
+
+          <Button
+            v-if="browserResourceMode"
+            variant="outline"
+            size="sm"
+            title="打开本地模型管理：导入本地文件夹、删除已导入模型并查看本地库占用"
+            @click="webLocalDialogOpen = true"
+          >
+            <FolderOpen class="size-3.5" />
+            本地模型
+          </Button>
+          <Button
+            v-if="adapterSupported && canUseDesktopPet"
+            variant="outline"
+            size="sm"
+            :disabled="petButtonDisabled || petOpening"
+            :title="petButtonHint"
+            @click="handleOpenDesktopPet"
+          >
             <PawPrint class="size-3.5" />
             {{ petOpening ? "正在打开…" : "设为桌宠" }}
           </Button>
@@ -468,7 +628,7 @@ onBeforeUnmount(() => {
       </div>
 
       <Card
-        v-if="petSession"
+        v-if="adapterSupported && canUseDesktopPet && petSession"
         class="ring-border/50 bg-card/75 flex shrink-0 flex-row items-center justify-between gap-2 border-0 px-3 py-2 ring-1 backdrop-blur-xl"
       >
         <div class="mr-auto flex items-center justify-between gap-2 text-sm font-medium">
@@ -543,8 +703,18 @@ onBeforeUnmount(() => {
         </div>
       </Card>
 
-      <Card v-else-if="!resourcePath.trim()" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
-        <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
+      <Card v-else-if="needsResourceConfig" class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl">
+        <div v-if="browserResourceMode" class="mx-auto flex w-full max-w-xl flex-col items-center gap-3">
+          <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
+            <Globe class="size-6" />
+          </div>
+          <p class="text-sm font-medium">请先配置 Live2D 模型源</p>
+          <p class="text-muted-foreground text-xs leading-relaxed">
+            Web 端不依赖本地文件系统，可通过「管理源」添加并切换 GitHub 模型源，或导入本地模型文件夹。模型文件会按需缓存在浏览器本地存储中。
+          </p>
+          <Live2DWebSourcePanel class="w-full" @open-source="webSourceDialogOpen = true" @open-local="webLocalDialogOpen = true" />
+        </div>
+        <div v-else class="mx-auto flex max-w-lg flex-col items-center gap-3">
           <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
             <FolderOpen class="size-6" />
           </div>
@@ -565,18 +735,37 @@ onBeforeUnmount(() => {
           <div class="bg-destructive/15 text-destructive flex size-12 items-center justify-center rounded-2xl">
             <CircleAlert class="size-6" />
           </div>
-          <p class="text-sm font-medium">无法从资源目录加载模型</p>
+          <p class="text-sm font-medium">{{ listErrorTitle }}</p>
           <p class="text-destructive/80 max-w-md text-xs leading-relaxed break-words">{{ listError }}</p>
           <div class="flex items-center gap-2">
-            <Button variant="outline" size="sm" @click="loadModels()">
+            <Button v-if="!browserResourceMode" variant="outline" size="sm" @click="loadModels()">
               <RefreshCcw class="size-3.5" />
               重新扫描
             </Button>
             <Button size="sm" @click="goToSettings">
               <Settings2 class="size-3.5" />
-              更换目录
+              {{ settingsActionLabel }}
             </Button>
           </div>
+        </div>
+      </Card>
+
+      <Card
+        v-else-if="browserResourceMode && !modelCount && !listing"
+        class="border-border/60 from-card/80 to-muted/40 bg-gradient-to-br p-8 text-center backdrop-blur-xl"
+      >
+        <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
+          <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
+            <Globe class="size-6" />
+          </div>
+          <p class="text-sm font-medium">暂无可用 Live2D 模型</p>
+          <p class="text-muted-foreground text-xs leading-relaxed">
+            请通过「模型源」刷新远程角色列表并按需下载模型，或使用「本地模型管理」导入本地模型文件夹。
+          </p>
+          <Button size="sm" @click="webSourceDialogOpen = true">
+            <Settings2 class="size-3.5" />
+            打开模型源
+          </Button>
         </div>
       </Card>
 
@@ -591,7 +780,7 @@ onBeforeUnmount(() => {
             <Live2DStage
               v-if="selectedModel"
               ref="stageRef"
-              :resource-path="resourcePath"
+              :resource-path="selectedModelRoot"
               :model-path="selectedModel"
               @status-change="onStageStatusChange"
               @ready="onStageReady"
@@ -665,6 +854,19 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <Live2DDownloadDialog v-model:open="downloadDialogOpen" :resource-path="resourcePath" :installed-models="models" @deleted="loadModels()" />
+    <Live2DDownloadDialog
+      v-if="adapterSupported && canDownloadRemote"
+      v-model:open="downloadDialogOpen"
+      :resource-path="resourcePath"
+      :installed-models="models"
+      @deleted="loadModels()"
+    />
+    <Live2DWebSourceManagerDialog
+      v-if="browserResourceMode"
+      v-model:open="webSourceDialogOpen"
+      @change="loadModels()"
+      @models-changed="handleWebModelsChanged"
+    />
+    <Live2DWebLocalManagerDialog v-if="browserResourceMode" v-model:open="webLocalDialogOpen" @changed="loadModels()" />
   </div>
 </template>

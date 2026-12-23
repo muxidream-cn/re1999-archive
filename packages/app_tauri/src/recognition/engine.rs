@@ -70,6 +70,8 @@ pub struct RecognitionEngine {
 
 impl RecognitionEngine {
     /// 从已安装的模型版本目录加载全部模型（使用默认运行时配置）
+    // 仅测试路径使用，非测试构建下识别模块为私有模块，需显式豁免 dead_code
+    #[allow(dead_code)]
     pub fn load(model_dir: &Path) -> Result<Self, String> {
         Self::load_with_config(model_dir, RecognitionRuntimeConfig::default())
     }

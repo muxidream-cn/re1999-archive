@@ -34,6 +34,13 @@ export interface Live2DSource extends Live2DSourceRef {
   addedAt: number
 }
 
+/** 资源缓存占用统计（按资源根标识分组） */
+export interface Live2DCacheUsage {
+  root: string
+  files: number
+  bytes: number
+}
+
 /** 远程角色目录类型 */
 export type RemoteLive2DModelKind = "live2d" | "spine" | "unknown"
 
@@ -42,6 +49,14 @@ export interface RemoteLive2DModelInfo {
   name: string
   kind: RemoteLive2DModelKind
   supported: boolean
+}
+
+/** 远程模型下载进度 */
+export interface Live2DRemoteDownloadProgress {
+  completedFiles: number
+  totalFiles: number
+  downloadedBytes: number
+  currentFile: string | null
 }
 
 /** Live2D 后台下载任务状态 */
@@ -210,6 +225,13 @@ export interface Live2DResourceAdapter {
    */
   inspectRemoteModels: (source: Live2DSourceRef) => Promise<RemoteLive2DModelInfo[]>
   /**
+   * 将远程角色目录的全部文件下载到本端缓存（Web 端写入 IndexedDB；桌面端由后台下载任务处理，无需实现）
+   * @param source 下载源
+   * @param modelName 角色目录名
+   * @param onProgress 下载进度回调（可选）
+   */
+  downloadRemoteModel?: (source: Live2DSourceRef, modelName: string, onProgress?: (progress: Live2DRemoteDownloadProgress) => void) => Promise<void>
+  /**
    * 启动独立后台下载任务
    * @param request 下载请求
    */
@@ -243,6 +265,25 @@ export interface Live2DResourceAdapter {
    * @returns 取消订阅函数
    */
   subscribeDownloadEvents: (handlers: Live2DDownloadEventHandlers) => Promise<() => void>
+  /**
+   * 清除某个模型源在本端缓存的全部文件（Web 端为浏览器本地存储；桌面端无需实现）
+   * @param source 模型源标识
+   */
+  clearSourceCache?: (source: Live2DSourceRef) => Promise<void>
+  /**
+   * 清除指定资源根下的全部本地缓存（Web 端为浏览器本地存储；桌面端无需实现）
+   * @param root 资源根标识
+   */
+  clearResourceRootCache?: (root: string) => Promise<void>
+  /**
+   * 重新读取上次导入的本地目录并刷新本地库（Web 端在浏览器保存了目录句柄时支持）
+   * @returns 导入后的资源根标识；无法重新读取时返回 null
+   */
+  reimportLocalDirectory?: () => Promise<string | null>
+  /**
+   * 统计本端资源缓存占用（Web 端为浏览器本地存储；桌面端无需实现）
+   */
+  getResourceCacheUsage?: () => Promise<Live2DCacheUsage[]>
   /**
    * 打开桌宠窗口；已打开时切换模型并聚焦
    * @param root 资源根目录

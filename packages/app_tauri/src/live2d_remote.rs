@@ -126,11 +126,17 @@ pub(crate) fn build_client(timeout: Duration) -> Result<Client, String> {
         .map_err(|error| format!("初始化网络客户端失败：{error}"))
 }
 
-pub(crate) fn github_token() -> Option<String> {
-    std::env::var("GITHUB_TOKEN")
-        .ok()
+/// 解析 GitHub 请求使用的 Token：优先使用前端设置中传入的值，留空时回退到 GITHUB_TOKEN 环境变量
+pub(crate) fn github_token(provided: Option<String>) -> Option<String> {
+    provided
         .map(|token| token.trim().to_string())
         .filter(|token| !token.is_empty())
+        .or_else(|| {
+            std::env::var("GITHUB_TOKEN")
+                .ok()
+                .map(|token| token.trim().to_string())
+                .filter(|token| !token.is_empty())
+        })
 }
 
 fn github_request(client: &Client, url: Url, token: Option<&str>) -> RequestBuilder {
@@ -225,7 +231,7 @@ fn github_error_message(
         || (code == 403
             && (remaining == Some("0") || lower.contains("rate limit") || lower.contains("abuse")));
     if rate_limited {
-        return "GitHub API 请求受限（可能触发匿名限流）。请稍后重试，或设置 GITHUB_TOKEN 环境变量后重启应用"
+        return "GitHub API 请求受限（可能触发匿名限流）。请稍后重试，或在设置中填写 GitHub Token（也可设置 GITHUB_TOKEN 环境变量后重启应用）"
             .to_string();
     }
     let prefix = match code {
@@ -668,10 +674,13 @@ pub(crate) async fn collect_remote_files(
 
 /// 解析 GitHub 仓库地址并读取规范仓库名与默认分支
 #[tauri::command]
-pub async fn resolve_github_repository(input: String) -> Result<GithubRepositoryInfo, String> {
+pub async fn resolve_github_repository(
+    input: String,
+    token: Option<String>,
+) -> Result<GithubRepositoryInfo, String> {
     let (owner, repo) = parse_github_repository_input(&input)?;
     let client = build_client(Duration::from_secs(30))?;
-    let token = github_token();
+    let token = github_token(token);
     let url = repo_api_url(&owner, &repo, &[])?;
     let payload: GithubRepositoryPayload = github_get_json(&client, url, token.as_deref())
         .await
@@ -708,11 +717,15 @@ pub async fn resolve_github_repository(input: String) -> Result<GithubRepository
 
 /// 读取 GitHub 仓库分支列表（分页读取，最多 10 页）
 #[tauri::command]
-pub async fn list_github_branches(owner: String, repo: String) -> Result<Vec<String>, String> {
+pub async fn list_github_branches(
+    owner: String,
+    repo: String,
+    token: Option<String>,
+) -> Result<Vec<String>, String> {
     let owner = validate_owner(&owner)?;
     let repo = validate_repo_segment(&repo)?;
     let client = build_client(Duration::from_secs(30))?;
-    let token = github_token();
+    let token = github_token(token);
     let mut branches = Vec::new();
     for page in 1..=10u32 {
         let mut url = repo_api_url(&owner, &repo, &["branches"])?;
@@ -750,13 +763,14 @@ pub async fn list_github_directories(
     repo: String,
     reference: String,
     path: String,
+    token: Option<String>,
 ) -> Result<GithubDirectoryListing, String> {
     let owner = validate_owner(&owner)?;
     let repo = validate_repo_segment(&repo)?;
     let reference = validate_branch(&reference)?;
     let normalized_path = normalize_relative_dir_path(&path, true)?;
     let client = build_client(Duration::from_secs(30))?;
-    let token = github_token();
+    let token = github_token(token);
     let entries = fetch_contents(
         &client,
         &owner,
@@ -813,10 +827,11 @@ pub async fn list_github_directories(
 #[tauri::command]
 pub async fn inspect_remote_live2d_models(
     source: Live2DSource,
+    token: Option<String>,
 ) -> Result<Vec<RemoteLive2DModelInfo>, String> {
     let source = normalize_source(&source)?;
     let client = build_client(Duration::from_secs(30))?;
-    let token = github_token();
+    let token = github_token(token);
     let token = token.as_deref();
     let commit_sha = resolve_commit_sha(&client, &source, token)
         .await
@@ -924,10 +939,13 @@ pub async fn inspect_remote_live2d_models(
 
 /// 按下载源读取角色父级文件夹下的角色目录名
 #[tauri::command]
-pub async fn list_remote_live2d_models(source: Live2DSource) -> Result<Vec<String>, String> {
+pub async fn list_remote_live2d_models(
+    source: Live2DSource,
+    token: Option<String>,
+) -> Result<Vec<String>, String> {
     let source = normalize_source(&source)?;
     let client = build_client(Duration::from_secs(30))?;
-    let token = github_token();
+    let token = github_token(token);
     let entries = fetch_contents(
         &client,
         &source.owner,

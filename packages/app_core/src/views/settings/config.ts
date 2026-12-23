@@ -12,6 +12,7 @@ import { settingMeta } from "@app/core/views/settings/schema.js"
 
 import AboutSection from "./components/AboutSection.vue"
 import AnnouncementSection from "./components/AnnouncementSection.vue"
+import GithubTokenSettings from "./components/GithubTokenSettings.vue"
 import Live2DSettingsSources from "./components/Live2DSettingsSources.vue"
 import RecognitionSettingsPanel from "./components/RecognitionSettingsPanel.vue"
 import UpdateSection from "./components/UpdateSection.vue"
@@ -36,7 +37,8 @@ const opacityBounds = settingMeta("general.componentOpacity").bounds
 export const getSettingsSections = (): SettingsSectionConfig[] => {
   const { isWeb } = useDevice()
   const appWindowSupported = isAppWindowSupported()
-  const live2dSupported = getLive2DAdapter().supported
+  const live2dAdapter = getLive2DAdapter()
+  const live2dPathFieldAvailable = live2dAdapter.supported && live2dAdapter.canUseDesktopPet
   const recognitionCapabilities = resolveRecognitionCapabilities(getRecognitionAdapter())
   const updaterAvailable = hasUpdater()
 
@@ -116,14 +118,16 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
           }),
         },
       ],
+      // GitHub Token 由 Live2D 远程资源与角色识别共用，所有端统一展示
+      component: GithubTokenSettings,
     },
     {
       id: "live2d",
       title: "Live2D",
       icon: Images,
       visible: true,
-      // 不支持本地 Live2D 的端只保留 GitHub 下载源（由自定义组件渲染）
-      fields: live2dSupported
+      // 资源文件夹字段仅在支持桌面端本地目录的端展示；Web 端由自定义组件提供来源配置
+      fields: live2dPathFieldAvailable
         ? [
             {
               ...defineSettingsField("live2d.resourcePath", {

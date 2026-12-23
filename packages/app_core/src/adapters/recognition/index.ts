@@ -1,13 +1,10 @@
+import { resolveRecognitionCapabilities } from "./capabilities"
+
 import type { RecognitionAdapter, RecognitionModelStatus } from "./type"
 
 export { CLOUD_RECOGNITION_TIMEOUT, recognizeCloudCrop, recognizeCloudImage, uploadCloudRecognition } from "./cloud"
 export type { CloudRecognitionCropData, CloudRecognitionImageData } from "./cloud"
-export {
-  DEFAULT_CLOUD_MAX_IMAGE_MB,
-  DEFAULT_LOCAL_MAX_IMAGE_MB,
-  DEFAULT_MAX_IMAGE_COUNT,
-  resolveRecognitionCapabilities,
-} from "./capabilities"
+export { DEFAULT_CLOUD_MAX_IMAGE_MB, DEFAULT_LOCAL_MAX_IMAGE_MB, DEFAULT_MAX_IMAGE_COUNT, resolveRecognitionCapabilities } from "./capabilities"
 export type { RecognitionCapabilities } from "./capabilities"
 export type {
   RecognitionAdapter,
@@ -122,6 +119,8 @@ export const isRecognitionModelBusy = (status: Pick<RecognitionModelStatus, "sta
 export const setRecognitionResourceRoot = (root: string): Promise<void> => {
   const adapter = getRecognitionAdapter()
   if (!adapter.supported) return Promise.resolve()
+  // 仅支持本地推理的端才需要切换本地资源目录，Web 云端适配器不调用
+  if (!resolveRecognitionCapabilities(adapter).canManageLocalModel) return Promise.resolve()
   return adapter.setResourceRoot(String(root ?? "").trim()).catch((error: unknown) => {
     console.error("切换角色识别资源目录失败:", error)
   })
