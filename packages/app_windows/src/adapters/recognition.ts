@@ -5,6 +5,8 @@ import {
   type RecognitionModelEvent,
   type RecognitionModelStatus,
   type RecognitionResult,
+  type RecognitionRuntimeConfig,
+  type RecognitionRuntimeConfigState,
   type RecognitionScanResult,
   type RecognitionVersionList,
 } from "@app/core/adapters/recognition"
@@ -34,6 +36,14 @@ const fileNameOf = (path: string) => {
 export const createWindowsRecognitionAdapter = (): RecognitionAdapter => ({
   kind: "local",
   supported: true,
+  localInferenceAvailable: true,
+  cloudInferenceAvailable: true,
+  resourceFolderSelectionAvailable: true,
+  directoryScanAvailable: true,
+  multiSelectAvailable: true,
+  maxImageCount: 3000,
+  localMaxImageMb: 100,
+  cloudMaxImageMb: 10,
   getModelStatus: () => invoke<RecognitionModelStatus>("get_recognition_model_status"),
   installModel: () => invoke<RecognitionModelStatus>("install_recognition_models"),
   listVersions: (options) => invoke<RecognitionVersionList>("list_recognition_versions", { refresh: options?.refresh ?? false }),
@@ -63,6 +73,10 @@ export const createWindowsRecognitionAdapter = (): RecognitionAdapter => ({
   },
   openResourceFolder: (root) => invoke<void>("open_recognition_resource_folder", { root }),
   setResourceRoot: (root) => invoke<void>("set_recognition_resource_root", { root }),
+  getRuntimeConfigs: () => invoke<RecognitionRuntimeConfigState>("get_recognition_runtime_configs"),
+  setRuntimeConfigShared: (shared) => invoke<RecognitionRuntimeConfigState>("set_recognition_runtime_config_shared", { shared }),
+  saveRuntimeConfig: (version, config: RecognitionRuntimeConfig) =>
+    invoke<RecognitionRuntimeConfigState>("save_recognition_runtime_config", { version, config }),
   pickImagePath: async () => {
     const selected = await open({
       multiple: false,
@@ -70,6 +84,15 @@ export const createWindowsRecognitionAdapter = (): RecognitionAdapter => ({
       filters: IMAGE_FILTERS,
     })
     return typeof selected === "string" ? selected : null
+  },
+  pickImagePaths: async () => {
+    const selected = await open({
+      multiple: true,
+      title: "选择要识别的图片（可多选）",
+      filters: IMAGE_FILTERS,
+    })
+    if (!selected) return null
+    return Array.isArray(selected) ? selected : [selected]
   },
   pickImageDirectory: async () => {
     const selected = await open({

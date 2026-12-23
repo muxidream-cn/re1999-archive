@@ -3,7 +3,7 @@ import { FolderOpen, FolderSymlink, Loader, RotateCcw } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { getLive2DAdapter } from "@app/core/adapters/live2d"
-import { getRecognitionAdapter } from "@app/core/adapters/recognition"
+import { getRecognitionAdapter, resolveRecognitionCapabilities } from "@app/core/adapters/recognition"
 import { getUpdater } from "@app/core/adapters/updater"
 import useDevice from "@app/core/hooks/useDevice"
 import useSettings from "@app/core/hooks/useSettings"
@@ -74,8 +74,14 @@ const pathText = computed(() => {
 /** 当前 path 字段对应的适配器（Live2D 与角色识别共享路径选择/打开/默认路径能力） */
 const pathAdapter = computed(() => (pathTarget.value === "recognition" ? getRecognitionAdapter() : getLive2DAdapter()))
 
-/** 当前平台是否支持选择本地资源文件夹 */
-const pathSupported = computed(() => pathAdapter.value.supported)
+/** 当前平台是否支持选择本地资源文件夹（角色识别按能力判断，Live2D 按适配器支持状态判断） */
+const pathSupported = computed(() => {
+  if (pathTarget.value === "recognition") {
+    const capabilities = resolveRecognitionCapabilities(getRecognitionAdapter())
+    return capabilities.canManageLocalModel && capabilities.canChangeResourceFolder
+  }
+  return getLive2DAdapter().supported
+})
 
 /** 正在打开文件夹选择器 */
 const pickingDirectory = ref(false)

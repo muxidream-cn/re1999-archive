@@ -44,7 +44,6 @@ const confirmClose = async () => {
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      :show-close-button="false"
       class="border-border/60 bg-card/95 gap-0 overflow-hidden rounded-lg p-0 backdrop-blur-2xl sm:max-w-[430px]"
       @pointer-down-outside.prevent
     >

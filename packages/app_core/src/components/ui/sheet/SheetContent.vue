@@ -26,7 +26,7 @@ defineOptions({
 
 const props = withDefaults(defineProps<SheetContentProps>(), {
   side: 'right',
-  showCloseButton: true,
+  showCloseButton: false,
 })
 const emits = defineEmits<DialogContentEmits>()
 

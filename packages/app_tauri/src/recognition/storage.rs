@@ -135,6 +135,33 @@ struct LocalVersionEntry {
     active: bool,
 }
 
+/// 本地已安装版本目录的基础信息（运行时配置与版本切换保留用）
+#[derive(Debug, Clone)]
+pub struct InstalledVersionDir {
+    pub version: String,
+    pub dir: PathBuf,
+    pub active: bool,
+    /// 生效的模型清单阈值（清单未声明时回退内置默认值）
+    pub model_threshold: f32,
+}
+
+/// 收集本地已安装版本及其配置读写所需信息
+pub fn installed_version_dirs(root: &Path) -> Vec<InstalledVersionDir> {
+    collect_local_entries(root)
+        .into_iter()
+        .map(|entry| InstalledVersionDir {
+            model_threshold: if entry.manifest.model.threshold > 0.0 {
+                entry.manifest.model.threshold
+            } else {
+                crate::recognition::config::DEFAULT_THRESHOLD
+            },
+            version: entry.version,
+            dir: entry.dir,
+            active: entry.active,
+        })
+        .collect()
+}
+
 /// 收集本地已安装版本：`current`（active=true）与 `{version}/` 目录
 fn collect_local_entries(root: &Path) -> Vec<LocalVersionEntry> {
     let mut entries_out = Vec::new();
@@ -394,7 +421,8 @@ pub fn switch_local_version(root: &Path, version: &str) -> Result<(), String> {
         .map(|manifest| manifest.version)
         .filter(|old| is_valid_version_name(old));
     if old_version.as_deref() == Some(version) {
-        // 当前已是目标版本：清理重复的版本目录
+        // 当前已是目标版本：清理重复的版本目录，保留其中独有的运行时配置
+        crate::recognition::runtime_config::preserve_version_config(&target, &current);
         let _ = fs::remove_dir_all(&target);
         return Ok(());
     }
@@ -408,6 +436,7 @@ pub fn switch_local_version(root: &Path, version: &str) -> Result<(), String> {
     if let Some(old) = &old_version {
         let old_dir = version_dir(root, old);
         if old_dir.exists() {
+            crate::recognition::runtime_config::preserve_version_config(&old_dir, &swap_tmp);
             let _ = fs::remove_dir_all(&old_dir);
         }
         if let Err(e) = rename_dir_with_retry(&swap_tmp, &old_dir) {
@@ -493,6 +522,7 @@ pub fn promote_staging(
             Some(old) => {
                 let old_dir = version_dir(root, old);
                 if old_dir.exists() {
+                    crate::recognition::runtime_config::preserve_version_config(&old_dir, &swap_tmp);
                     let _ = fs::remove_dir_all(&old_dir);
                 }
                 if let Err(e) = rename_dir_with_retry(&swap_tmp, &old_dir) {
@@ -506,9 +536,10 @@ pub fn promote_staging(
         }
     }
 
-    // 清理与当前版本重复的版本号目录（历史遗留或手动复制）
+    // 清理与当前版本重复的版本号目录（历史遗留或手动复制），保留其中独有的运行时配置
     let duplicate = version_dir(root, target_version);
     if duplicate.is_dir() {
+        crate::recognition::runtime_config::preserve_version_config(&duplicate, &current);
         let _ = fs::remove_dir_all(&duplicate);
     }
     let staging_root = root.join(STAGING_DIR_NAME);

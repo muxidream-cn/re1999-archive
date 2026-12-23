@@ -31,7 +31,7 @@ const {
 
 <template>
   <Dialog v-model:open="isDialogOpen">
-    <DialogContent :show-close-button="false" class="max-w-80 text-sm" @pointer-down-outside.prevent @escape-key-down.prevent>
+    <DialogContent class="max-w-80 text-sm" @pointer-down-outside.prevent @escape-key-down.prevent>
       <DialogHeader class="text-center">
         <DialogTitle class="text-lg">发现新版本</DialogTitle>
         <Separator />

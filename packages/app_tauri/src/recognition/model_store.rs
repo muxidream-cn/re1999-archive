@@ -19,10 +19,12 @@ use crate::recognition::config::{
 };
 use crate::recognition::engine::RecognitionEngine;
 use crate::recognition::releases;
+use crate::recognition::runtime_config;
 use crate::recognition::storage;
 use crate::recognition::types::{
     ModelManifest, ModelManifestFile, RecognitionInstalledVersion, RecognitionModelEvent,
-    RecognitionModelStatus, RecognitionVersionList,
+    RecognitionModelStatus, RecognitionRuntimeConfig, RecognitionRuntimeConfigState,
+    RecognitionVersionList,
 };
 
 /// 安装进度事件名
@@ -136,7 +138,8 @@ impl RecognitionManager {
         }
     }
 
-    fn is_installing(&self) -> bool {
+    /// 是否有模型安装/切换任务进行中
+    pub fn is_installing(&self) -> bool {
         let inner = self.lock();
         matches!(
             inner.install.state.as_str(),
@@ -288,7 +291,10 @@ impl RecognitionManager {
         if !current.join(MANIFEST_FILE_NAME).is_file() {
             return Err("尚未安装角色识别模型资源，请先下载模型".to_string());
         }
-        let engine = Arc::new(Mutex::new(RecognitionEngine::load(&current)?));
+        let runtime = runtime_config::effective_config(&root);
+        let engine = Arc::new(Mutex::new(RecognitionEngine::load_with_config(
+            &current, runtime,
+        )?));
         self.lock().engine = Some(engine.clone());
         Ok(engine)
     }
@@ -929,6 +935,72 @@ async fn download_file(
         received
     );
     Ok(())
+}
+
+/// 读取运行时配置弹窗状态（共享开关、共享配置与各版本有效配置）
+pub async fn get_runtime_configs(
+    app: &AppHandle,
+    manager: &RecognitionManager,
+) -> Result<RecognitionRuntimeConfigState, String> {
+    let root = manager.resource_root(app)?;
+    fs::create_dir_all(&root).map_err(|e| format!("创建角色识别资源目录失败：{e}"))?;
+    tokio::task::spawn_blocking(move || Ok(runtime_config::collect_state(&root)))
+        .await
+        .map_err(|e| format!("读取运行时配置任务异常：{e}"))?
+}
+
+/// 切换所有版本共用配置开关；关闭共用时为缺失独立配置的版本复制共享配置
+pub async fn set_runtime_config_shared(
+    app: &AppHandle,
+    manager: &RecognitionManager,
+    shared: bool,
+) -> Result<RecognitionRuntimeConfigState, String> {
+    if manager.is_installing() {
+        return Err("模型下载或切换任务正在进行中，请等待完成或先取消".to_string());
+    }
+    let root = manager.resource_root(app)?;
+    let root_for_write = root.clone();
+    tokio::task::spawn_blocking(move || runtime_config::set_shared(&root_for_write, shared))
+        .await
+        .map_err(|e| format!("保存运行时配置共用设置任务异常：{e}"))??;
+    // 配置作用域变化后重建引擎缓存，确保后续识别读取最新配置
+    manager.invalidate_engine();
+    tokio::task::spawn_blocking(move || Ok(runtime_config::collect_state(&root)))
+        .await
+        .map_err(|e| format!("读取运行时配置任务异常：{e}"))?
+}
+
+/// 保存运行时配置：共用模式下保存共享配置，非共用模式下按版本保存独立配置
+pub async fn save_runtime_config(
+    app: &AppHandle,
+    manager: &RecognitionManager,
+    version: Option<String>,
+    config: RecognitionRuntimeConfig,
+) -> Result<RecognitionRuntimeConfigState, String> {
+    if manager.is_installing() {
+        return Err("模型下载或切换任务正在进行中，请等待完成或先取消".to_string());
+    }
+    config.validate()?;
+    let root = manager.resource_root(app)?;
+    let root_for_write = root.clone();
+    let version_for_log = version.clone();
+    let config_for_log = config.clone();
+    tokio::task::spawn_blocking(move || {
+        runtime_config::save_config(&root_for_write, version.as_deref(), &config)
+    })
+    .await
+    .map_err(|e| format!("保存运行时配置任务异常：{e}"))??;
+    manager.invalidate_engine();
+    log::info!(
+        "[recognition] 运行时配置已保存并失效引擎缓存：版本={} 线程={} TopK={} 阈值={:?}",
+        version_for_log.as_deref().unwrap_or("shared"),
+        config_for_log.intra_threads,
+        config_for_log.top_k,
+        config_for_log.threshold
+    );
+    tokio::task::spawn_blocking(move || Ok(runtime_config::collect_state(&root)))
+        .await
+        .map_err(|e| format!("读取运行时配置任务异常：{e}"))?
 }
 
 /// 读取版本列表（缓存与合并本地状态见 `releases`）

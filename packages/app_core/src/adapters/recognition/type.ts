@@ -140,6 +140,33 @@ export interface RecognitionModelEvent {
   error: string | null
 }
 
+/** 本地推理运行时配置（不影响已下载模型与向量数据） */
+export interface RecognitionRuntimeConfig {
+  /** ONNX intra-op 线程数（1–16，默认 4） */
+  intraThreads: number
+  /** 每张图返回候选数（1–20，默认 5） */
+  topK: number
+  /** 自定义差异度阈值；null 表示使用模型清单阈值或内置默认值 */
+  threshold: number | null
+}
+
+/** 单个已安装版本的运行时配置 */
+export interface RecognitionRuntimeConfigVersion {
+  version: string
+  active: boolean
+  config: RecognitionRuntimeConfig
+  /** 该版本模型清单阈值；null 表示使用内置默认值 */
+  modelThreshold: number | null
+}
+
+/** 运行时配置弹窗状态 */
+export interface RecognitionRuntimeConfigState {
+  /** 是否所有版本共用同一份配置 */
+  shared: boolean
+  sharedConfig: RecognitionRuntimeConfig
+  versions: RecognitionRuntimeConfigVersion[]
+}
+
 /** 模型事件订阅回调 */
 export interface RecognitionModelEventHandlers {
   onEvent: (event: RecognitionModelEvent) => void
@@ -171,7 +198,7 @@ export interface RecognitionImageDragHandlers {
   onDrop: (paths: string[]) => void
 }
 
-/** 云端识别契约：客户端裁切后的头像（后续 Web 端使用） */
+/** 云端识别契约：客户端裁切后的头像（保留契约，当前页面使用整图上传） */
 export interface RecognitionCropRequest {
   fileName: string
   bytes: Uint8Array
@@ -188,13 +215,30 @@ export type RecognitionAdapterKind = "local" | "cloud" | "none"
 
 /**
  * 角色识别适配器：隔离各端的识别实现差异
- * - 本地端（桌面/Android）：整图识别（`recognizeImage`），模型资源由端侧管理
- * - 云端（Web）：上传裁切头像（`recognizeCrop`），本地模型管理方法不适用
+ * - 本地端（Windows）：整图识别（`recognizeImage`），模型资源由端侧管理
+ * - 云端（Web）：整图上传（`recognizeImageFile`），本地模型管理方法不适用
+ * - Android 骨架：仅云端可用，本地识别命令框架已就绪但推理尚未启用
  */
 export interface RecognitionAdapter {
   kind: RecognitionAdapterKind
   /** 当前端是否可用 */
   supported: boolean
+  /** 是否支持本地推理；false 表示仅云端可用（默认 true，兼容既有本地端实现） */
+  localInferenceAvailable?: boolean
+  /** 是否支持云端推理（缺省时依据是否提供覆盖读字节/上传识别方法推断） */
+  cloudInferenceAvailable?: boolean
+  /** 是否支持选择/打开自定义资源文件夹；false 表示仅使用应用私有默认目录（Android 受分区存储限制） */
+  resourceFolderSelectionAvailable?: boolean
+  /** 是否支持选择文件夹并扫描目录批量识别（仅桌面端本地推理） */
+  directoryScanAvailable?: boolean
+  /** 是否支持一次选择多张图片（缺省时依据 pickImagePaths / pickImageDirectory 推断） */
+  multiSelectAvailable?: boolean
+  /** 单次最多导入图片数量（默认 3000） */
+  maxImageCount?: number
+  /** 本地推理单张图片大小上限（MB，默认 100） */
+  localMaxImageMb?: number
+  /** 云端推理单张图片大小上限（MB，默认 10） */
+  cloudMaxImageMb?: number
   /** 读取本地模型资源状态 */
   getModelStatus: () => Promise<RecognitionModelStatus>
   /** 首次使用：下载并安装模型资源（最新清单） */
@@ -219,8 +263,16 @@ export interface RecognitionAdapter {
   openResourceFolder: (root: string) => Promise<void>
   /** 切换资源根目录（空值回退默认路径） */
   setResourceRoot: (root: string) => Promise<void>
+  /** 读取本地推理运行时配置（共享开关、共享配置与各版本配置） */
+  getRuntimeConfigs?: () => Promise<RecognitionRuntimeConfigState>
+  /** 切换“所有版本共用同一份配置”开关 */
+  setRuntimeConfigShared?: (shared: boolean) => Promise<RecognitionRuntimeConfigState>
+  /** 保存运行时配置：共用模式传 version = null，非共用模式传具体版本号 */
+  saveRuntimeConfig?: (version: string | null, config: RecognitionRuntimeConfig) => Promise<RecognitionRuntimeConfigState>
   /** 选择本地图片 */
   pickImagePath: () => Promise<string | null>
+  /** 多选本地图片（未实现时页面回退 pickImageDirectory 流程，如 Android 多选 URI） */
+  pickImagePaths?: () => Promise<string[] | null>
   /** 选择批量识别的图片文件夹 */
   pickImageDirectory: () => Promise<string | null>
   /** 扫描文件夹内受支持的图片（默认递归子文件夹） */
@@ -231,10 +283,10 @@ export interface RecognitionAdapter {
   subscribeImageDrag: (handlers: RecognitionImageDragHandlers) => Promise<() => void>
   /** 本地整图识别 */
   recognizeImage: (path: string, topK?: number) => Promise<RecognitionResult>
-  /** 云端裁切头像识别（Web 端：只上传裁切头像） */
+  /** 云端裁切头像识别（保留契约，当前页面使用整图上传） */
   recognizeCrop: (request: RecognitionCropRequest) => Promise<RecognitionCandidate[]>
-  /** 读取本地图片原始字节（本地端可选：切换云端识别时上传整图） */
+  /** 读取本地图片原始字节（云端模式依赖：供整图上传） */
   readImageFile?: (path: string) => Promise<RecognitionImageRequest>
-  /** 云端整图识别（可选：上传整图，由服务端检测头部并返回完整识别结果） */
+  /** 云端整图识别（云端模式依赖：上传整图，由服务端检测头部并返回完整识别结果） */
   recognizeImageFile?: (request: RecognitionImageRequest, topK?: number) => Promise<RecognitionResult>
 }

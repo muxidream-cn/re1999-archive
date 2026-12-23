@@ -19,11 +19,11 @@ defineOptions({
 })
 
 const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes['class'], showCloseButton?: boolean }>(), {
-  showCloseButton: true,
+  showCloseButton: false,
 })
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, 'class')
+const delegatedProps = reactiveOmit(props, 'class', 'showCloseButton')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -39,14 +39,16 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       <slot />
 
       <DialogClose
-        v-if="showCloseButton"
+        v-if="showCloseButton || $slots.close"
         data-slot="dialog-close"
         as-child
       >
-        <Button variant="ghost" class="absolute top-2 right-2" size="icon-sm">
-          <XIcon />
-          <span class="sr-only">Close</span>
-        </Button>
+        <slot name="close">
+          <Button variant="ghost" class="absolute top-2 right-2" size="icon-sm">
+            <XIcon />
+            <span class="sr-only">Close</span>
+          </Button>
+        </slot>
       </DialogClose>
     </DialogContent>
   </DialogPortal>

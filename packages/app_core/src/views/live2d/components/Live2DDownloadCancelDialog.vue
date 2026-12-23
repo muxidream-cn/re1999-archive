@@ -26,8 +26,8 @@ const confirmStop = async () => {
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      :show-close-button="false"
       class="border-border/60 bg-card/95 gap-0 p-0 backdrop-blur-2xl sm:max-w-[460px]"
+      @pointer-down-outside.prevent
       @escape-key-down.prevent
     >
       <div class="border-border/60 from-destructive/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4 text-left">

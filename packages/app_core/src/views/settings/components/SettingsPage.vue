@@ -3,10 +3,13 @@ import { watchDebounced } from "@vueuse/core"
 
 import useScrollSpy from "@app/core/hooks/useScrollSpy"
 import SettingsSection from "@app/core/views/settings/components/SettingsSection.vue"
-import { visibleSections } from "@app/core/views/settings/config"
+import { getVisibleSections } from "@app/core/views/settings/config"
 
 const route = useRoute()
 const router = useRouter()
+
+/** 可见分区（按当前端能力过滤） */
+const visibleSections = getVisibleSections()
 
 /** 可见分区的锚点 id */
 const sectionIds = computed(() => visibleSections.map((section) => section.id))

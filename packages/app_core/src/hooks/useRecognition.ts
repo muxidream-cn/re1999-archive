@@ -4,12 +4,18 @@ import { toast } from "vue-sonner"
 import {
   getRecognitionAdapter,
   isRecognitionModelBusy,
+  resolveRecognitionCapabilities,
   type RecognitionModelEvent,
   type RecognitionModelStatus,
   type RecognitionResult,
 } from "@app/core/adapters/recognition"
 import { api_get_role_all_info } from "@app/core/apis/role"
 import useSettings from "@app/core/hooks/useSettings"
+import {
+  recognitionCopy,
+  selectedImagesLabel,
+  skippedImagesToast,
+} from "@app/core/views/recognition/recognitionCopy"
 
 /** 支持的本地图片扩展名（与 Rust 侧校验一致） */
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "bmp", "gif"])
@@ -35,7 +41,14 @@ export interface RecognitionItem {
 const fileNameOf = (path: string) => {
   const normalized = path.replace(/\\/g, "/")
   const index = normalized.lastIndexOf("/")
-  return index < 0 ? normalized : normalized.slice(index + 1)
+  const name = index < 0 ? normalized : normalized.slice(index + 1)
+  // Web 虚拟路径中的文件名经 URL 编码，展示时还原
+  if (!/%[0-9a-f]{2}/i.test(name)) return name
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
+  }
 }
 
 /**
@@ -61,7 +74,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  */
 export default function useRecognition() {
   const adapter = getRecognitionAdapter()
-  const supported = adapter.supported
+  const capabilities = resolveRecognitionCapabilities(adapter)
+  const supported = capabilities.supported
   const settings = useSettings()
 
   const modelStatus = shallowRef<RecognitionModelStatus | null>(null)
@@ -70,13 +84,10 @@ export default function useRecognition() {
 
   /** 推理方式（本地 / 云端）：读取设置项，默认本地 */
   const inferenceMode = computed<"local" | "cloud">(() => (settings.getValue("recognition.inferenceMode") === "cloud" ? "cloud" : "local"))
-  /** 当前端是否具备云端识别能力：Web 端适配器本身为云端；本地端需提供读文件字节与上传方法 */
-  const cloudAvailable = computed(() => {
-    if (adapter.kind === "cloud") return adapter.supported
-    return typeof adapter.readImageFile === "function" && typeof adapter.recognizeImageFile === "function"
-  })
-  /** 是否处于云端识别模式（设置选了云端且当前端支持） */
-  const cloudMode = computed(() => inferenceMode.value === "cloud" && cloudAvailable.value)
+  /** 是否处于云端识别模式：仅云端端强制走云端；同时具备本地与云端能力的端由设置项决定 */
+  const cloudMode = computed(
+    () => capabilities.hasCloudInference && (!capabilities.hasLocalInference || inferenceMode.value === "cloud")
+  )
   /** 图片条目列表（单图或目录扫描后的批量列表；列表整体替换，条目内部浅响应） */
   const items = shallowRef<RecognitionItem[]>([])
   /** 当前选中的条目路径 */
@@ -133,12 +144,12 @@ export default function useRecognition() {
       return
     }
     const next = cloudMode.value ? "local" : "cloud"
-    if (next === "cloud" && !cloudAvailable.value) {
-      toast.error("当前端暂不支持云端识别")
+    if (next === "cloud" && !capabilities.hasCloudInference) {
+      toast.error(recognitionCopy.cloudUnsupported)
       return
     }
-    if (next === "local" && !supported) {
-      toast.error("当前端暂不支持本地推理")
+    if (next === "local" && !capabilities.hasLocalInference) {
+      toast.info(recognitionCopy.cloudOnlyLocalUnavailable)
       return
     }
     settings.setValue("recognition.inferenceMode", next)
@@ -149,7 +160,7 @@ export default function useRecognition() {
       item.status = "idle"
       item.activeTarget = 0
     }
-    toast.success(next === "cloud" ? "已切换到云端识别" : "已切回本地推理")
+    toast.success(next === "cloud" ? "已切换到云端推理" : "已切回本地推理")
     if (selectedPath.value) void autoRecognize(selectedPath.value)
   }
 
@@ -311,7 +322,7 @@ export default function useRecognition() {
     const item = findItem(path)
     if (!item || item.status === "loading") return
     if (!ready.value) {
-      if (!batch) toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      if (!batch) toast.warning(recognitionCopy.localModelMissing)
       return
     }
     item.status = "loading"
@@ -319,7 +330,7 @@ export default function useRecognition() {
     try {
       let output: RecognitionResult
       if (cloudMode.value) {
-        if (!adapter.readImageFile || !adapter.recognizeImageFile) throw new Error("当前端暂不支持云端识别")
+        if (!adapter.readImageFile || !adapter.recognizeImageFile) throw new Error("当前端暂不支持云端推理")
         const file = await adapter.readImageFile(path)
         output = await adapter.recognizeImageFile(file)
       } else {
@@ -348,7 +359,7 @@ export default function useRecognition() {
    */
   const autoRecognize = async (path: string) => {
     if (!(await ensureModelReady())) {
-      toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      toast.warning(recognitionCopy.localModelMissing)
       return
     }
     await recognizeItem(path)
@@ -356,7 +367,8 @@ export default function useRecognition() {
 
   const selectImage = (path: string) => {
     if (!ALLOWED_IMAGE_EXTENSIONS.has(extensionOf(path))) {
-      toast.error("仅支持 png / jpg / jpeg / webp / bmp / gif 图片")
+      console.warn("角色识别拒绝了不支持的图片路径:", path)
+      toast.error(recognitionCopy.imageFormatError)
       return
     }
     // 单图替换当前列表：先停止进行中的批量任务
@@ -365,6 +377,22 @@ export default function useRecognition() {
     selectedPathValue.value = path
     scanError.value = ""
     void autoRecognize(path)
+  }
+
+  /**
+   * 用一组已过滤的图片路径替换当前列表，选中并自动识别第一张
+   * @param paths 图片路径列表
+   * @param truncated 是否因超出数量上限被截断
+   */
+  const replaceItemsWithPaths = (paths: string[], truncated = false) => {
+    if (batchRunning.value) stopBatch()
+    directoryPath.value = selectedImagesLabel(paths.length)
+    scanError.value = ""
+    scanTruncated.value = truncated
+    items.value = paths.map((path) => createItem(path, fileNameOf(path)))
+    selectedPathValue.value = items.value[0]?.path ?? null
+    const first = items.value[0]
+    if (first) void autoRecognize(first.path)
   }
 
   const pickImage = async () => {
@@ -380,13 +408,20 @@ export default function useRecognition() {
 
   const handleDrop = (paths: string[]) => {
     if (!paths.length) return
-    const imagePath = paths.find((path) => ALLOWED_IMAGE_EXTENSIONS.has(extensionOf(path)))
+    const imagePaths = paths.filter((path) => ALLOWED_IMAGE_EXTENSIONS.has(extensionOf(path)))
+    if (imagePaths.length > 1) {
+      // 多张图片：与多图选择保持一致，显示画廊并自动识别第一张
+      const maxCount = capabilities.maxImageCount
+      replaceItemsWithPaths(imagePaths.slice(0, maxCount), imagePaths.length > maxCount)
+      return
+    }
+    const imagePath = imagePaths[0]
     if (imagePath) {
       selectImage(imagePath)
       return
     }
-    // 非图片：尝试作为文件夹扫描（支持直接拖入文件夹），扫描完成后自动识别第一张
-    if (scanning.value) return
+    // 非图片：仅支持目录扫描的端按文件夹处理，扫描完成后自动识别第一张
+    if (!capabilities.canScanDirectory || scanning.value) return
     directoryPath.value = paths[0]
     scanTruncated.value = false
     scanError.value = ""
@@ -403,7 +438,7 @@ export default function useRecognition() {
     if (!supported) return
     const target = directoryPath.value.trim()
     if (!target) {
-      scanError.value = "请先选择图片文件夹"
+      scanError.value = recognitionCopy.folderNotSelected
       return
     }
     if (scanning.value) return
@@ -418,7 +453,7 @@ export default function useRecognition() {
       items.value = scanResult.images.map((image) => createItem(image.path, image.relPath))
       selectedPathValue.value = items.value[0]?.path ?? null
       if (!items.value.length) {
-        scanError.value = "文件夹内没有找到图片（png / jpg / jpeg / webp / bmp / gif）"
+        scanError.value = recognitionCopy.folderEmpty
       }
     } catch (error) {
       console.error("扫描图片文件夹失败:", error)
@@ -441,8 +476,45 @@ export default function useRecognition() {
       if (!selected) return
       directoryPath.value = selected
       await scanDirectory()
+      if (disposed) return
+      // 选择多张图片/文件夹后自动识别第一张（与拖入文件夹保持一致）
+      const first = items.value[0]
+      if (first) void autoRecognize(first.path)
     } catch (error) {
       console.error("选择图片文件夹失败:", error)
+      toast.error(messageOf(error))
+    }
+  }
+
+  /**
+   * 多图选择：优先使用端侧多选文件能力（Windows / Web），未实现时回退到 pickImageDirectory（Android 多选 URI 归一化）
+   */
+  const pickImages = async () => {
+    if (!supported || scanning.value) return
+    if (!capabilities.canSelectMultiple) {
+      await pickImage()
+      return
+    }
+    if (!adapter.pickImagePaths) {
+      await pickImageDirectory()
+      return
+    }
+    try {
+      const selected = await adapter.pickImagePaths()
+      if (!selected?.length) return
+      const maxCount = capabilities.maxImageCount
+      const valid = selected.filter((path) => ALLOWED_IMAGE_EXTENSIONS.has(extensionOf(path)))
+      const paths = valid.slice(0, maxCount)
+      if (selected.length !== paths.length) {
+        toast.warning(skippedImagesToast(paths.length, selected.length - paths.length))
+      }
+      if (!paths.length) {
+        scanError.value = recognitionCopy.imageFormatError
+        return
+      }
+      replaceItemsWithPaths(paths, selected.length > maxCount)
+    } catch (error) {
+      console.error("选择多张图片失败:", error)
       toast.error(messageOf(error))
     }
   }
@@ -467,11 +539,11 @@ export default function useRecognition() {
     if (batchRunning.value) return
     const target = path ?? selectedPath.value
     if (!target) {
-      toast.warning("请先选择要识别的图片")
+      toast.warning(recognitionCopy.noImageSelected)
       return
     }
     if (!(await ensureModelReady())) {
-      toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      toast.warning(recognitionCopy.localModelMissing)
       return
     }
     await recognizeItem(target)
@@ -482,11 +554,11 @@ export default function useRecognition() {
     if (!supported || batchRunning.value || scanning.value) return
     if (!items.value.length) return
     if (cloudMode.value) {
-      toast.warning("云端识别仅供试用，暂不支持文件夹批量识别，请切换到本地推理")
+      toast.warning(recognitionCopy.cloudBatchUnsupported)
       return
     }
     if (!(await ensureModelReady())) {
-      toast.warning("本地模型未安装，请点击右上角「管理模型」下载并启用模型")
+      toast.warning(recognitionCopy.localModelMissing)
       return
     }
     batchRunning.value = true
@@ -569,9 +641,8 @@ export default function useRecognition() {
 
   return {
     adapter,
-    supported,
+    capabilities,
     inferenceMode,
-    cloudAvailable,
     cloudMode,
     ready,
     toggleInferenceMode,
@@ -608,6 +679,7 @@ export default function useRecognition() {
     removeModel,
     pickImage,
     pickImageDirectory,
+    pickImages,
     scanDirectory,
     recognizeAll,
     recognize,

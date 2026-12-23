@@ -36,14 +36,18 @@ tauri-plugin-dialog = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio = { version = "1", features = ["time", "fs", "io-util", "sync", "rt"] }
 tauri-plugin-status-bar = { path = "../app_plugins/tauri_plugin_statusbar" }
+# 本地角色识别：图片解码与 SHA256 校验跨端通用（推理核心不依赖 Tauri）
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+sha2 = "0.10"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
-# 本地角色识别（仅桌面端；识别核心模块不依赖 Tauri，便于后续 Android 复用同一套推理代码）
 ort = "=2.0.0-rc.15"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
-sha2 = "0.10"
+
+# Android 本地角色识别：ort-sys 的 Android 预编译库带 nnapi 标签，需启用 nnapi 才能匹配
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["nnapi"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # 版本必须与 tauri 依赖树中的 webview2-com 保持一致，

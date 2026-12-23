@@ -6,7 +6,9 @@ import { cn } from "@app/core/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@shadcn/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@shadcn/ui/card"
+
+import { recognitionCopy } from "../recognitionCopy"
 
 import type { RecognitionHead, RecognitionResult } from "@app/core/adapters/recognition"
 import type { RecognitionItemStatus } from "@app/core/hooks/useRecognition"
@@ -21,9 +23,9 @@ const props = defineProps<{
   result: RecognitionResult | null
   activeTarget: number | "whole"
   canRecognize: boolean
-  /** 当前是否为云端识别模式（用于切换提示文案与上传限制说明） */
-  cloudMode: boolean
   roleNameMap: Map<number, string>
+  /** 按当前推理模式与端侧上限生成的图片限制说明 */
+  imageLimitHint: string
 }>()
 
 const emit = defineEmits<{
@@ -81,18 +83,14 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
         <div class="flex flex-col gap-0.5">
           <CardTitle class="flex items-center gap-2">
             <ScanFace class="text-primary size-4" />
-            图片与检测框
+            图片检测框
           </CardTitle>
-          <CardDescription>{{
-            cloudMode
-              ? "选择、拖入或从顶部缩略图选择图片后会自动上传服务端识别（需联网）；识别后可点击检测框切换查看不同头部的候选。"
-              : "选择、拖入或从顶部缩略图选择图片后会自动在本机识别；识别后可点击检测框切换查看不同头部的候选。"
-          }}</CardDescription>
+          <CardDescription>{{ recognitionCopy.panelDescription }}</CardDescription>
         </div>
         <div v-if="hasImage" class="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" :disabled="recognizing" @click="emit('pick')">
             <ImagePlus />
-            更换图片
+            {{ recognitionCopy.pickImageButton }}
           </Button>
           <Button v-if="showRetry" size="sm" :disabled="!canRecognize" @click="emit('recognize')">
             <Loader v-if="recognizing" class="animate-spin" />
@@ -116,18 +114,12 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
           <ImagePlus class="size-5" />
         </div>
         <div class="flex flex-col gap-1">
-          <p class="text-sm font-medium">{{ dragActive ? "松开鼠标以载入图片" : "将图片拖到这里，或点击下方按钮选择" }}</p>
-          <p class="text-muted-foreground text-xs">
-            {{
-              cloudMode
-                ? "支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 10 MB、像素不超过 4096×4096。"
-                : "支持 PNG / JPG / JPEG / WEBP / BMP / GIF，单张不超过 100 MB。"
-            }}
-          </p>
+          <p class="text-sm font-medium">{{ dragActive ? recognitionCopy.panelDropHint : recognitionCopy.panelPickHint }}</p>
+          <p class="text-muted-foreground text-xs">{{ imageLimitHint }}</p>
         </div>
         <Button size="lg" class="mt-1" @click="emit('pick')">
           <ImagePlus />
-          选择图片
+          {{ recognitionCopy.pickImageButton }}
         </Button>
       </div>
 
@@ -157,7 +149,7 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
             </div>
             <div v-if="recognizing" class="bg-background/60 absolute inset-0 flex items-center justify-center gap-2 text-xs backdrop-blur-[1px]">
               <Loader class="text-primary size-4 animate-spin" />
-              {{ cloudMode ? "正在云端识别…" : "正在本地识别…" }}
+              {{ recognitionCopy.panelRecognizing }}
             </div>
           </div>
         </div>
@@ -167,9 +159,7 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
             <Badge variant="secondary" class="font-mono">{{ result.width }} × {{ result.height }}</Badge>
             <Badge variant="outline">检测到 {{ result.nHeads }} 个头</Badge>
           </template>
-          <span v-else-if="!recognizing && !itemError">{{
-            cloudMode ? "置入图片后会自动进行云端识别；需联网，首次上传可能稍慢。" : "置入图片后会自动进行本地识别；首次加载模型约需数秒。"
-          }}</span>
+          <span v-else-if="!recognizing && !itemError">{{ recognitionCopy.panelIdleHint }}</span>
         </div>
         <Alert v-if="itemError" variant="destructive">
           <Info />
@@ -182,7 +172,7 @@ const showRetry = computed(() => Boolean(props.result) || props.itemStatus === "
           <AlertDescription>已使用整图兜底识别。无脸图、远景或非人形角色可能无法可靠识别。</AlertDescription>
         </Alert>
         <p v-else-if="result && result.nHeads > 1" class="text-muted-foreground text-left text-[11px]">
-          检测到多个头部，可点击检测框或右侧标签切换查看每个头的候选。
+          检测到多个头部，可点击检测框或标签切换，查看候选角色。
         </p>
       </template>
     </CardContent>

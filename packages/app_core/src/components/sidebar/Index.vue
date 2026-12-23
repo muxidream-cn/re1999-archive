@@ -191,7 +191,7 @@ onMounted(async () => {
                 </Button>
               </DialogTrigger>
 
-              <DialogContent :show-close-button="false" class="sm:max-w-md">
+              <DialogContent class="sm:max-w-md" @pointer-down-outside.prevent>
                 <DialogHeader>
                   <DialogTitle class="text-center">下载</DialogTitle>
                 </DialogHeader>

@@ -218,6 +218,39 @@ pub struct RecognitionCandidate {
     pub tie_count: usize,
 }
 
+/// 本地推理运行时配置（仅影响线程数、候选数与阈值口径，不改变模型与向量文件）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecognitionRuntimeConfig {
+    /// ONNX intra-op 线程数（1–16，默认 4）
+    pub intra_threads: usize,
+    /// 每张图返回的候选数量（1–20，默认 5）
+    pub top_k: usize,
+    /// 自定义差异度阈值；None 表示使用模型清单阈值或内置默认值
+    pub threshold: Option<f32>,
+}
+
+/// 单个已安装版本的运行时配置状态
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecognitionRuntimeConfigVersion {
+    pub version: String,
+    pub active: bool,
+    pub config: RecognitionRuntimeConfig,
+    /// 该版本模型清单阈值（未声明时回退内置默认值）
+    pub model_threshold: Option<f32>,
+}
+
+/// 角色识别运行时配置弹窗状态
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecognitionRuntimeConfigState {
+    /// 是否所有版本共用同一份配置
+    pub shared: bool,
+    pub shared_config: RecognitionRuntimeConfig,
+    pub versions: Vec<RecognitionRuntimeConfigVersion>,
+}
+
 /// 单个头部框及其候选
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

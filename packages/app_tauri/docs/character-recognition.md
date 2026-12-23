@@ -1,8 +1,8 @@
-# 本地角色识别（Windows 桌面端）
+# 本地角色识别（桌面端与 Android 端）
 
-Windows 桌面端的可选本地角色识别能力：首次使用时从 GitHub Releases 下载模型资源包，之后完全离线地对本地图片做头部检测、头像裁剪、CCIP 特征编码与 kNN 角色匹配。设置页「角色识别」分区可管理模型版本与资源文件夹；图片不上传，不改动现有壁纸库与角色数据。
+Windows 桌面端与 Android 端的本地角色识别能力：首次使用时从 GitHub Releases 下载模型资源包，之后完全离线地对本地图片做头部检测、头像裁剪、CCIP 特征编码与 kNN 角色匹配。设置页「角色识别」分区可管理模型版本；桌面端还可配置文件资源文件夹，图片不上传，不改动现有壁纸库与角色数据。
 
-Web 端只保留云端识别适配器占位（后续由客户端上传裁切后的头像到服务端接口，`recognizeCrop` 契约已预留），Android 端本次不接入，后续可复用同一套 Rust 推理代码。
+Web 端已启用云端推理：整图上传 `mode=image` 到服务端 `/wallpaper/recognition`，返回头框与候选角色列表（不裁切、不新增客户端裁切 UI）。Android 端同时支持本地推理与云端整图推理，二者复用同一套 `src/recognition` 模块与命令；受 Android 分区存储限制，模型固定存放于应用私有目录，不支持自定义资源文件夹，批量识别以系统多选图片代替目录扫描。
 
 ## 目录与模块
 
@@ -22,7 +22,7 @@ Web 端只保留云端识别适配器占位（后续由客户端上传裁切后�
 | `scripts/build-recognition-model-pack.mjs` | 从 `re1999-clf` 组装可托管模型包与 `manifest.json` |
 | `scripts/dump-recognition-baseline.py` | 用 `re1999-clf` Python 环境导出基线 JSON |
 
-依赖（仅非 Android/iOS 目标，见 `Cargo.toml` 的 `[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]`）：`ort = "=2.0.0-rc.15"`、`image`、`sha2`，复用 `reqwest`（stream）、`serde`/`serde_json`、`tokio`、`log`。`lib.rs` 用 `#[cfg(desktop)] mod recognition;` 条件编译，Android 命令列表保持不变。
+依赖（见 `Cargo.toml`）：`image`、`sha2`、复用 `reqwest`（stream）、`serde`/`serde_json`、`tokio`、`log` 为全平台依赖；`ort = "=2.0.0-rc.15"` 按目标分别声明，Android 端额外开启 `nnapi` feature 以匹配 `ort-sys` 提供的 Android 预编译库（`aarch64-linux-android`、`x86_64-linux-android`）。`lib.rs` 用 `#[cfg(any(desktop, target_os = "android"))] mod recognition;` 条件编译，并注册 `RecognitionManager` 状态与全部识别命令；`open_recognition_resource_folder` 在 Android 端返回不支持打开私有目录的提示。
 
 ## 模型包构建与托管
 
@@ -161,7 +161,14 @@ recognition-model-pack/
 - 事件：事件名 `recognition-model-install`，约 200ms 节流上报状态、当前版本（进行中为目标版本）、当前文件、已下载/总字节、文件计数与错误。
 - 状态机：`notInstalled` / `downloading` / `verifying` / `importing` / `ready` / `failed`；`RecognitionModelStatus.version` 始终表示当前生效版本，`targetVersion` 表示进行中的目标版本，`installedVersions` 列出本地已安装版本；支持取消（保留已校验文件，旧 `current` 继续可用）、失败重试。单安装任务互斥。
 - 资源根目录命令：`get_recognition_default_resource_path`、`set_recognition_resource_root`（安装中拒绝；空值回退默认）、`open_recognition_resource_folder`（canonicalize 后用 `tauri_plugin_opener` 打开）。
-- 完整命令：`get_recognition_model_status`、`install_recognition_models`、`list_recognition_versions`、`apply_recognition_version`、`remove_recognition_version`、`cancel_recognition_model_install`、`remove_recognition_models`、`get_recognition_default_resource_path`、`set_recognition_resource_root`、`open_recognition_resource_folder`、`recognize_local_image`。
+- 完整命令：`get_recognition_model_status`、`install_recognition_models`、`list_recognition_versions`、`apply_recognition_version`、`remove_recognition_version`、`cancel_recognition_model_install`、`remove_recognition_models`、`get_recognition_default_resource_path`、`set_recognition_resource_root`、`open_recognition_resource_folder`、`recognize_local_image`、`get_recognition_runtime_configs`、`set_recognition_runtime_config_shared`、`save_recognition_runtime_config`。
+- 运行时配置（`runtime_config.rs`）：仅影响推理线程数、Top-K 与阈值口径，不修改已下载模型与向量数据，无需重新下载。
+  - 共享配置：资源根目录 `{root}/runtime-config.json`，结构 `{ "shared": true, "sharedConfig": { "intraThreads": 4, "topK": 5, "threshold": null } }`；默认 `shared = true`，所有版本共用 `sharedConfig`。
+  - 版本配置：`{root}/current/runtime-config.json` 或 `{root}/{version}/runtime-config.json`，内容为单个 `RecognitionRuntimeConfig`；切换版本时随目录迁移，清理重复版本目录时会保留目标目录缺失的独立配置；“清空模型”保留根目录共享配置。
+  - 关闭共用时，为缺少独立配置文件的已安装版本复制当前共享配置作为初始值，已有独立配置不覆盖；开启共用时保留独立文件，运行时只读取共享配置。
+  - 有效值范围：`intraThreads` 1–16（默认 4）、`topK` 1–20（默认 5）、`threshold` 0.001–1 或 `null`；`threshold = null` 时优先级为模型清单 `model.threshold` → 内置 `DEFAULT_THRESHOLD`。
+  - 写入采用临时文件 + 改名，读取损坏配置记录警告并回退默认值；模型安装/切换期间拒绝写入；保存或切换共用开关后清空引擎缓存，下次识别按新配置重建 ONNX 会话（线程数在会话创建时生效）。
+  - 前端入口：设置页角色识别区与角色识别页右上角「推理配置」弹窗；按已安装版本号 Tabs 切换，共用模式锁定 Tab 切换并提示。
 - 安全校验：清单文件路径只允许相对路径（拒绝 `..`、盘符与绝对路径）并校验 SHA256 格式、必要文件与 `model` 字段；版本号用于目录名前校验字符与保留名；图片只接受来自文件选择框或拖放事件的本地路径，校验扩展名、非空与 ≤100 MB。
 
 ## 推理口径（与 Python 逐项对齐）
@@ -175,21 +182,21 @@ recognition-model-pack/
 4. **CCIP 编码**（输入名 `input`、输出名 `output`）：RGB 直接 resize（不保持比例）到 384×384，PIL `Image.BILINEAR` → Rust `FilterType::Triangle`；CHW float32 除以 255，按 CLIP 均值 `[0.48145466, 0.4578275, 0.40821073]` 与标准差 `[0.26862954, 0.26130258, 0.27577711]` 归一化；输出 768 维向量后做 L2 归一化。
 5. **kNN 比对**：加载 `review_model/review_embeddings.f32` 与 `review_model/review_labels.json`（按 `role_id` 稳定排序分组）；查询向量 L2 归一化后与存储向量（保持模型包原值不归一化）点积；每个角色取最大余弦；`diff = max(0, 1 - bestCosine)`；按（`bestCosine` 降序，`role_id` 升序）取 Top-K（默认 5）。
    - 输出：`roleId`、`similarityPercent = round((1-diff)*100, 1)`、`confidencePercent = round(clamp(1-diff/threshold, 0, 1)*100, 1)`、`scoreRaw = round(diff, 4)`、`tieCount`（组内与最大值差 < 1e-9 的样本数）。
-6. **阈值**：默认 `0.178475`（与 `configs/default.yaml`、CCIP `metrics.json` 一致），可被清单 `model.threshold` 覆盖。
-7. **运行时**：ONNX Runtime 线程数限制为 intra=4 / inter=1（对齐 Python 侧 4 线程）；识别在 `spawn_blocking` 中串行执行；引擎惰性加载、常驻内存（首次加载约数秒）。
+6. **阈值**：默认 `0.178475`（与 `configs/default.yaml`、CCIP `metrics.json` 一致），可被运行时配置 `threshold` 或清单 `model.threshold` 覆盖（用户自定义优先）。
+7. **运行时**：ONNX Runtime 线程数默认 intra=4 / inter=1（对齐 Python 侧 4 线程），intra 可由运行时配置在 1–16 调整，修改后下次加载引擎生效；`recognize_local_image` 未显式传 `top_k` 时使用运行时配置 `topK`；识别在 `spawn_blocking` 中串行执行，引擎惰性加载、常驻内存（首次加载约数秒）。
 
 ### 参数一览（`config.rs`）
 
 | 常量 | 值 | 说明 |
 | --- | --- | --- |
-| `DEFAULT_THRESHOLD` | `0.178475` | 差异度阈值（越小越像） |
-| `DEFAULT_TOP_K` | `5` | 默认候选数（命令入参可覆盖，范围 1–20） |
+| `DEFAULT_THRESHOLD` | `0.178475` | 差异度阈值（越小越像；可被运行时配置或清单阈值覆盖） |
+| `DEFAULT_TOP_K` | `5` | 默认候选数（命令入参或运行时配置可覆盖，范围 1–20） |
 | `CCIP_INPUT_SIZE` | `384` | CCIP 输入尺寸 |
 | `HEAD_CONF_THRESHOLD` | `0.4` | 头检测置信度阈值 |
 | `HEAD_IOU_THRESHOLD` | `0.7` | 头检测 NMS IoU 阈值 |
 | `HEAD_DEFAULT_IMGSZ` | `(640, 640)` | 读不到模型元数据 `imgsz` 时的兜底尺寸 |
 | `PAD_X_RATIO` / `PAD_TOP_RATIO` / `PAD_BOTTOM_RATIO` | `0.35` / `0.35` / `0.55` | 头部外扩裁剪比例 |
-| `ORT_INTRA_THREADS` | `4` | ONNX Runtime 线程数 |
+| `DEFAULT_INTRA_THREADS` | `4` | ONNX Runtime intra-op 线程数默认值（可运行配置 1–16；inter 固定 1） |
 | `MAX_IMAGE_BYTES` | `100 MB` | 单张图片大小上限 |
 | `IMAGE_EXTENSIONS` | `png jpg jpeg webp bmp gif` | 允许的图片扩展名 |
 
@@ -235,7 +242,9 @@ recognition-model-pack/
 
 - 抽象：`packages/app_core/src/adapters/recognition/`（`type.ts` 同时定义本地整图识别与云端裁切头像识别契约，以及版本列表/资源路径接口；`index.ts` 提供默认不支持实现、`configureRecognitionAdapter` / `getRecognitionAdapter`、`setRecognitionResourceRoot`）。
 - Windows 适配器：`packages/app_windows/src/adapters/recognition.ts`（`invoke` 命令、`listen` 进度事件、`plugin-dialog` 选图/选资源文件夹、`getCurrentWebview().onDragDropEvent` 拖入、`convertFileSrc` 预览本地图片）。预览依赖 `tauri.conf.json` 的 `assetProtocol` 与 `tauri` 的 `protocol-asset` feature。
-- Web 占位：`packages/app_web/src/adapters/recognition.ts`（`kind: "cloud"`、`supported: false`、`recognizeCrop` 抛出“云端识别接口尚未接入”）；Android 未注入，走默认不支持实现。
+- Web 适配：`packages/app_web/src/adapters/recognition.ts`（`kind: "cloud"`、`supported: true`、`localInferenceAvailable: false`）+ `imageSource.ts`（虚拟路径 File 注册表、选图/拖入/预览/读字节），整图上传到 `/wallpaper/recognition`（`mode=image`）。
+- Android 适配：`packages/app_android/src/adapters/recognition.ts`（`kind: "local"`、`supported: true`、`localInferenceAvailable: true`、`resourceFolderSelectionAvailable: false`），本地推理与模型下载/版本管理、云端整图推理均可用；相册选图按文件头魔数归一化到应用私有缓存目录，批量识别以 `ACTION_GET_CONTENT` 多选图片 + 逐张归一化缓存代替目录扫描并显示画廊，隐藏自定义资源文件夹入口。
+- 能力开关：`RecognitionAdapter.localInferenceAvailable?: boolean` 默认为 `true`（兼容 Windows）；`resourceFolderSelectionAvailable?: boolean` 默认为 `true`，Android 置 `false` 以禁用资源文件夹选择、打开与手动导入说明。`useRecognition.ts` 据 `localInferenceAvailable` 推导 `cloudMode`；`app_core` 用 `isDesktop` 隐藏移动端拖入提示与图片检测框说明卡片，并让移动端显示画廊（桌面端仍按 `resourceFolderSelectionAvailable` 控制文件夹批量入口）。
 - 页面：`app_core/src/views/recognition/`（`Index.vue` + 模型卡片、图片舞台、候选面板、版本管理弹窗 `RecognitionVersionManagerDialog.vue`），路由 `/wallpaper/recognition`，侧边栏「壁纸 → 角色识别」；模型卡片只保留首次下载/进度/取消/重试/删除，本地导入已移除。
 - 设置页：`views/settings/config.ts` 新增「角色识别」分区，包含 `RecognitionSettingsPanel.vue`（当前版本摘要与「管理模型」入口，只读本地状态不主动发网络请求）与 `recognition.resourcePath` path 控件（`SettingsField` 按 `target: "recognition"` 泛化，交互与 Live2D 资源文件夹一致）；`utils/recognitionSettings.ts` 负责解析默认路径（启动时自动补全）、重置为 `%LOCALAPPDATA%\<应用ID>\recognition`。
 - 版本管理弹窗：仿 Live2D 下载源弹窗，打开时调用 `listVersions()`（不强制刷新；顶部「检查更新」才 `refresh: true` 并提示是否已是最新），展示最新/当前使用/本地已安装徽标与发布时间；已安装版本右侧显示删除按钮（非当前版本同时显示下载/切换按钮），未安装版本右侧显示下载图标按钮；删除时若 `modelShared=true` 行内提示将仅删除向量文件，若为最后一个使用该模型的版本则行内询问并确认「全删（含模型）」；进度事件订阅与取消，卸载时取消订阅；底部按钮为「返回 / 打开 GitHub」（打开工具仓 Releases 页面）；不提供本地导入按钮，底部「手动导入说明」默认折叠、点击展开，内容为「资源目录下新建 `<版本号>/`（或 `current/`）并放置 `manifest.json`、`models/...`、`review_model/...`」的文件放置结构，说明下方固定提示：相同模型文件使用硬链接复用，不重复占用磁盘空间。
@@ -248,6 +257,8 @@ recognition-model-pack/
 - 差异度低于阈值（默认 0.1785）才判定可信；`similarityPercent`（1−差异度）会高估错误匹配，主要参考 `confidencePercent`。
 - PIL 与 Rust 重采样实现存在细微差异，可能造成向量微小偏移；以基线对拍结果校准容差，不要凭感觉改参数。
 - `ort` 默认在构建期下载 ONNX Runtime 预编译库；若 CI 网络受限，可考虑改用 `load-dynamic` feature，并把 `onnxruntime.dll` 作为随包资源或放到 exe 同目录（届时需同步调整打包配置）。
+- Android 端 `ort-sys` 预编译库仅提供 `aarch64-linux-android` 与 `x86_64-linux-android`（带 `nnapi` 标签，故 Android 依赖需开启 `nnapi`），其余 ABI 需在 NDK 中自行编译 ONNX Runtime 并配置 `ORT_LIB_PATH`；模型与 ORT 运行时内存占用、低版本 Android 的 NNAPI 回退仍需真机验证。
+- Android 端受分区存储限制，模型固定存放在应用私有目录，不支持自定义资源文件夹与系统文件管理器打开目录；`tauri-plugin-dialog` 在 Android 仅有 `ACTION_GET_CONTENT`（无目录选择），故批量识别以多选图片 + 逐张归一化到私有缓存目录替代目录扫描；相册图片经 `content://` URI 读取后按魔数写入缓存目录再交由 Rust 推理或云端上传。
 
 ## 第三方许可
 

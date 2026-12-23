@@ -16,7 +16,8 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::engine::RecognitionEngine;
-use super::types::{RecognitionCandidate, RecognitionResult};
+use super::runtime_config;
+use super::types::{RecognitionCandidate, RecognitionResult, RecognitionRuntimeConfig};
 
 /// 头框像素误差容差（x0/y0/x1/y1 各自独立取整，理论上最多 1px）
 const BBOX_PIXEL_TOLERANCE: f32 = 1.5;
@@ -233,4 +234,154 @@ fn recognition_matches_python_baseline() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// 创建唯一的临时测试目录
+fn test_temp_root(name: &str) -> std::path::PathBuf {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("re1999-recognition-{name}-{unique}"));
+    std::fs::create_dir_all(&dir).expect("创建临时测试目录失败");
+    dir
+}
+
+/// 写入仅含版本与阈值的最小模型清单，用于版本目录发现
+fn write_min_manifest(dir: &Path, version: &str, threshold: f32) {
+    std::fs::create_dir_all(dir).expect("创建版本目录失败");
+    let manifest = serde_json::json!({
+        "version": version,
+        "model": { "dim": 1, "nVectors": 1, "threshold": threshold },
+        "files": []
+    });
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).expect("写入测试清单失败");
+}
+
+fn test_config(intra_threads: usize, top_k: usize, threshold: Option<f32>) -> RecognitionRuntimeConfig {
+    RecognitionRuntimeConfig {
+        intra_threads,
+        top_k,
+        threshold,
+    }
+}
+
+#[test]
+fn runtime_config_validation_and_normalization() {
+    assert!(test_config(4, 5, None).validate().is_ok());
+    assert!(test_config(1, 1, Some(0.001)).validate().is_ok());
+    assert!(test_config(16, 20, Some(1.0)).validate().is_ok());
+    assert!(test_config(0, 5, None).validate().is_err());
+    assert!(test_config(17, 5, None).validate().is_err());
+    assert!(test_config(4, 0, None).validate().is_err());
+    assert!(test_config(4, 21, None).validate().is_err());
+    assert!(test_config(4, 5, Some(0.0)).validate().is_err());
+    assert!(test_config(4, 5, Some(1.5)).validate().is_err());
+    assert!(test_config(4, 5, Some(f32::NAN)).validate().is_err());
+
+    let normalized = test_config(99, 0, Some(9.0)).normalized();
+    assert_eq!(normalized.intra_threads, 16);
+    assert_eq!(normalized.top_k, 1);
+    assert_eq!(normalized.threshold, None);
+
+    let default_config = RecognitionRuntimeConfig::default();
+    assert_eq!(default_config.intra_threads, 4);
+    assert_eq!(default_config.top_k, 5);
+    assert_eq!(default_config.effective_threshold(Some(0.2)), 0.2);
+    assert!((default_config.effective_threshold(None) - 0.178475).abs() < 1e-6);
+    assert_eq!(test_config(4, 5, Some(0.25)).effective_threshold(Some(0.2)), 0.25);
+}
+
+#[test]
+fn runtime_config_shared_and_version_scope() {
+    let root = test_temp_root("config-scope");
+    write_min_manifest(&root.join("current"), "1.0.0", 0.3);
+    write_min_manifest(&root.join("0.9.0"), "0.9.0", 0.2);
+
+    let initial = runtime_config::collect_state(&root);
+    assert!(initial.shared);
+    assert_eq!(initial.shared_config.intra_threads, 4);
+    assert_eq!(initial.versions.len(), 2);
+    assert_eq!(initial.versions[0].version, "1.0.0");
+    assert!(initial.versions[0].active);
+    assert_eq!(initial.versions[0].model_threshold, Some(0.3));
+    assert_eq!(initial.versions[1].model_threshold, Some(0.2));
+
+    // 共用模式保存共享配置，所有版本展示相同配置
+    let shared_config = test_config(8, 7, Some(0.25));
+    runtime_config::save_config(&root, None, &shared_config).expect("保存共享配置失败");
+    let shared_state = runtime_config::collect_state(&root);
+    assert_eq!(shared_state.shared_config.intra_threads, 8);
+    assert_eq!(shared_state.shared_config.top_k, 7);
+    assert_eq!(shared_state.versions[0].config.threshold, Some(0.25));
+    assert!(runtime_config::save_config(&root, Some("0.9.0"), &shared_config).is_err());
+
+    // 关闭共用：为各版本初始化独立配置并复刻共享配置
+    runtime_config::set_shared(&root, false).expect("关闭共用失败");
+    let scoped = runtime_config::collect_state(&root);
+    assert!(!scoped.shared);
+    assert!(scoped
+        .versions
+        .iter()
+        .all(|item| item.config.intra_threads == 8 && item.config.top_k == 7));
+    assert!(runtime_config::version_runtime_config_path(&root.join("current")).is_file());
+    assert!(runtime_config::version_runtime_config_path(&root.join("0.9.0")).is_file());
+
+    // 版本独立保存互不影响
+    let custom = test_config(2, 3, None);
+    runtime_config::save_config(&root, Some("0.9.0"), &custom).expect("保存版本配置失败");
+    let after_save = runtime_config::collect_state(&root);
+    let active_item = after_save.versions.iter().find(|item| item.active).unwrap();
+    let old_item = after_save.versions.iter().find(|item| item.version == "0.9.0").unwrap();
+    assert_eq!(active_item.config.intra_threads, 8);
+    assert_eq!(old_item.config.intra_threads, 2);
+    assert_eq!(old_item.config.top_k, 3);
+
+    // 非法配置拒绝写入
+    assert!(runtime_config::save_config(&root, Some("0.9.0"), &test_config(0, 3, None)).is_err());
+
+    // 开启共用后运行时统一读取共享配置，独立文件保留
+    runtime_config::set_shared(&root, true).expect("开启共用失败");
+    let resumed = runtime_config::collect_state(&root);
+    assert!(resumed.shared);
+    assert!(resumed.versions.iter().all(|item| item.config.intra_threads == 8));
+    assert!(runtime_config::version_runtime_config_path(&root.join("0.9.0")).is_file());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn runtime_config_preserves_duplicate_version_config() {
+    let root = test_temp_root("config-preserve");
+    let source = root.join("legacy-version");
+    let destination = root.join("current");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&destination).unwrap();
+    let custom = test_config(6, 9, Some(0.5));
+    std::fs::write(
+        runtime_config::version_runtime_config_path(&source),
+        serde_json::to_string(&custom).unwrap(),
+    )
+    .unwrap();
+
+    runtime_config::preserve_version_config(&source, &destination);
+    let raw = std::fs::read_to_string(runtime_config::version_runtime_config_path(&destination)).unwrap();
+    let copied: RecognitionRuntimeConfig = serde_json::from_str(&raw).unwrap();
+    assert_eq!(copied.intra_threads, 6);
+    assert_eq!(copied.top_k, 9);
+    assert_eq!(copied.threshold, Some(0.5));
+
+    // 目标目录已有配置时不覆盖
+    let newer = test_config(3, 4, None);
+    std::fs::write(
+        runtime_config::version_runtime_config_path(&destination),
+        serde_json::to_string(&newer).unwrap(),
+    )
+    .unwrap();
+    runtime_config::preserve_version_config(&source, &destination);
+    let raw = std::fs::read_to_string(runtime_config::version_runtime_config_path(&destination)).unwrap();
+    let kept: RecognitionRuntimeConfig = serde_json::from_str(&raw).unwrap();
+    assert_eq!(kept.intra_threads, 3);
+
+    let _ = std::fs::remove_dir_all(&root);
 }

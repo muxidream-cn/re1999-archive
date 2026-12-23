@@ -2,6 +2,13 @@ import type { RecognitionAdapter, RecognitionModelStatus } from "./type"
 
 export { CLOUD_RECOGNITION_TIMEOUT, recognizeCloudCrop, recognizeCloudImage, uploadCloudRecognition } from "./cloud"
 export type { CloudRecognitionCropData, CloudRecognitionImageData } from "./cloud"
+export {
+  DEFAULT_CLOUD_MAX_IMAGE_MB,
+  DEFAULT_LOCAL_MAX_IMAGE_MB,
+  DEFAULT_MAX_IMAGE_COUNT,
+  resolveRecognitionCapabilities,
+} from "./capabilities"
+export type { RecognitionCapabilities } from "./capabilities"
 export type {
   RecognitionAdapter,
   RecognitionAdapterKind,
@@ -18,6 +25,9 @@ export type {
   RecognitionModelState,
   RecognitionModelStatus,
   RecognitionResult,
+  RecognitionRuntimeConfig,
+  RecognitionRuntimeConfigState,
+  RecognitionRuntimeConfigVersion,
   RecognitionScanImage,
   RecognitionScanResult,
   RecognitionVersionInfo,
@@ -53,6 +63,14 @@ const createEmptyModelStatus = (): RecognitionModelStatus => ({
 const unsupportedRecognitionAdapter: RecognitionAdapter = {
   kind: "none",
   supported: false,
+  localInferenceAvailable: false,
+  cloudInferenceAvailable: false,
+  resourceFolderSelectionAvailable: false,
+  directoryScanAvailable: false,
+  multiSelectAvailable: false,
+  maxImageCount: 0,
+  localMaxImageMb: 0,
+  cloudMaxImageMb: 0,
   getModelStatus: async () => createEmptyModelStatus(),
   installModel: () => unsupported("当前端暂不支持角色识别"),
   listVersions: () => unsupported("当前端暂不支持角色识别"),

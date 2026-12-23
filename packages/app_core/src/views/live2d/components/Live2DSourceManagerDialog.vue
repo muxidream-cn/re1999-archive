@@ -194,8 +194,8 @@ watch(open, (visible) => {
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      :show-close-button="false"
       class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 backdrop-blur-2xl sm:max-w-[620px]"
+      @pointer-down-outside.prevent
     >
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
@@ -216,9 +216,6 @@ watch(open, (visible) => {
               </DialogDescription>
             </DialogHeader>
           </div>
-          <Button variant="ghost" size="icon-sm" aria-label="关闭下载源管理" @click="open = false">
-            <X />
-          </Button>
         </div>
       </div>
 

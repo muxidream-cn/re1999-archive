@@ -107,42 +107,42 @@ const modelHint = computed(() => {
       </Button>
     </div>
 
-    <div class="flex items-center justify-between gap-6 py-4">
-      <div class="flex min-w-0 flex-col gap-1">
-        <Label class="text-sm" title="用于 Live2D 页面首次加载与桌宠开启时打开的默认桌宠模型">默认桌宠模型</Label>
-        <p class="text-muted-foreground text-xs">{{ modelHint }}</p>
+    <template v-if="live2dSupported">
+      <div class="flex items-center justify-between gap-6 py-4">
+        <div class="flex min-w-0 flex-col gap-1">
+          <Label class="text-sm" title="用于 Live2D 页面首次加载与桌宠开启时打开的默认桌宠模型">默认桌宠模型</Label>
+          <p class="text-muted-foreground text-xs">{{ modelHint }}</p>
+        </div>
+        <Select v-model="defaultPetModel" :disabled="loadingModels || !installedModels.length">
+          <SelectTrigger class="w-56 shrink-0" aria-label="选择默认桌宠模型">
+            <SelectValue :placeholder="installedModels.length ? '请选择默认桌宠模型' : '暂无已安装模型'" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem v-for="model in installedModels" :key="model" :value="model">
+              <span class="font-mono text-xs">{{ model }}</span>
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
-      <Select v-model="defaultPetModel" :disabled="!live2dSupported || loadingModels || !installedModels.length">
-        <SelectTrigger class="w-56 shrink-0" aria-label="选择默认桌宠模型">
-          <SelectValue :placeholder="installedModels.length ? '请选择默认桌宠模型' : '暂无已安装模型'" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem v-for="model in installedModels" :key="model" :value="model">
-            <span class="font-mono text-xs">{{ model }}</span>
-          </SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
 
-    <div class="flex items-center justify-between gap-6 py-4">
-      <div class="flex min-w-0 flex-col gap-1">
-        <Label class="text-sm" title="桌宠功能总开关，开启后立即打开默认桌宠">桌宠模式</Label>
-        <p class="text-muted-foreground text-xs">
-          {{ live2dSupported ? "开启后立即打开默认桌宠；关闭时会一并关闭正在运行的桌宠" : "当前平台暂不支持桌宠" }}
-        </p>
+      <div class="flex items-center justify-between gap-6 py-4">
+        <div class="flex min-w-0 flex-col gap-1">
+          <Label class="text-sm" title="桌宠功能总开关，开启后立即打开默认桌宠">桌宠模式</Label>
+          <p class="text-muted-foreground text-xs">开启后立即打开默认桌宠；关闭时会一并关闭正在运行的桌宠</p>
+        </div>
+        <Switch v-model="petMode" aria-label="桌宠模式" />
       </div>
-      <Switch v-model="petMode" :disabled="!live2dSupported" aria-label="桌宠模式" />
-    </div>
 
-    <div class="flex items-center justify-between gap-6 py-4" :class="{ 'opacity-60': live2dSupported && !petMode }">
-      <div class="flex min-w-0 flex-col gap-1">
-        <Label class="text-sm" title="开启后应用启动时会自动打开默认桌宠模型">桌宠随程序启动</Label>
-        <p class="text-muted-foreground text-xs">
-          {{ !live2dSupported ? "当前平台暂不支持桌宠" : petMode ? "开启后应用启动时会自动打开上面的默认桌宠模型" : "需先开启“桌宠模式”后才能设置" }}
-        </p>
+      <div class="flex items-center justify-between gap-6 py-4" :class="{ 'opacity-60': !petMode }">
+        <div class="flex min-w-0 flex-col gap-1">
+          <Label class="text-sm" title="开启后应用启动时会自动打开默认桌宠模型">桌宠随程序启动</Label>
+          <p class="text-muted-foreground text-xs">
+            {{ petMode ? "开启后应用启动时会自动打开上面的默认桌宠模型" : "需先开启“桌宠模式”后才能设置" }}
+          </p>
+        </div>
+        <Switch v-model="petAutoStart" :disabled="!petMode" aria-label="桌宠随程序启动" />
       </div>
-      <Switch v-model="petAutoStart" :disabled="!live2dSupported || !petMode" aria-label="桌宠随程序启动" />
-    </div>
+    </template>
   </div>
 
   <Live2DSourceManagerDialog v-model:open="open" />

@@ -20,15 +20,15 @@ import NavMain from "@app/core/components/sidebar/components/NavMain.vue"
 import NavProjects from "@app/core/components/sidebar/components/NavProjects.vue"
 import NavUser from "@app/core/components/sidebar/components/NavUser.vue"
 import TeamSwitcher from "@app/core/components/sidebar/components/TeamSwitcher.vue"
-import { visibleSections } from "@app/core/views/settings/config"
+import { getVisibleSections } from "@app/core/views/settings/config"
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarRail, type SidebarProps } from "@shadcn/ui/sidebar"
 
 const props = withDefaults(defineProps<SidebarProps>(), {
   collapsible: "icon",
 })
 
-/** 设置子菜单：由设置页配置驱动，隐藏的分区（如“账户”）不会出现在菜单里 */
-const settingsNavItems = visibleSections.map((section) => ({
+/** 设置子菜单：由设置页配置驱动，隐藏的分区（如“账户”或当前端不可用项）不会出现在菜单里 */
+const settingsNavItems = getVisibleSections().map((section) => ({
   title: section.title,
   url: `/settings?section=${section.id}`,
 }))

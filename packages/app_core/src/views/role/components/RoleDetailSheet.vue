@@ -252,7 +252,6 @@ watch(
   <Sheet v-model:open="open">
     <SheetContent
       side="right"
-      :show-close-button="false"
       class="gap-0 p-0"
       :class="isMobile ? 'rounded-none' : 'sm:max-w-md'"
       :style="isMobile ? { width: '100%', maxWidth: '100%' } : undefined"
@@ -368,7 +367,7 @@ watch(
 
     <!-- 未保存变更的二次确认 -->
     <Dialog v-model:open="discardOpen">
-      <DialogContent class="sm:max-w-sm">
+      <DialogContent class="sm:max-w-sm" @pointer-down-outside.prevent>
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <TriangleAlert class="text-destructive size-4" />

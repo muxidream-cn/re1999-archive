@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, CircleAlert, Clock, Download, FileText, Loader, RefreshCcw, RotateCcw, Square, X } from "@lucide/vue"
+import { Check, CircleAlert, Clock, Download, FileText, Loader, RefreshCcw, RotateCcw, Square } from "@lucide/vue"
 
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
 import { formatLive2DBytes, getLive2DDownloadPercent, getLive2DDownloadStatusLabel } from "@app/core/utils/live2dDownload"
@@ -128,8 +128,8 @@ onBeforeUnmount(() => {
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      :show-close-button="false"
       class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 shadow-[0_28px_90px_-36px_rgba(99,102,241,0.75)] backdrop-blur-2xl sm:max-w-[700px]"
+      @pointer-down-outside.prevent
     >
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 relative border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
@@ -155,9 +155,6 @@ onBeforeUnmount(() => {
               </DialogDescription>
             </DialogHeader>
           </div>
-          <Button variant="ghost" size="icon-sm" aria-label="关闭下载详情" @click="store.requestCloseDetail()">
-            <X />
-          </Button>
         </div>
       </div>
 

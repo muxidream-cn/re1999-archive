@@ -30,7 +30,7 @@ const statusMeta = computed(() => (props.role ? getRoleStatusMeta(props.role.sta
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="sm:max-w-md">
+    <DialogContent class="sm:max-w-md" @pointer-down-outside.prevent>
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <TriangleAlert class="text-destructive size-4" />

@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { ScanFace, Settings2 } from "@lucide/vue"
+import { ScanFace, Settings2, SlidersHorizontal } from "@lucide/vue"
 
-import { getRecognitionAdapter, type RecognitionModelStatus } from "@app/core/adapters/recognition"
+import { getRecognitionAdapter, resolveRecognitionCapabilities, type RecognitionModelStatus } from "@app/core/adapters/recognition"
 import useSettings from "@app/core/hooks/useSettings"
+import RecognitionRuntimeConfigDialog from "@app/core/views/recognition/components/RecognitionRuntimeConfigDialog.vue"
 import RecognitionVersionManagerDialog from "@app/core/views/recognition/components/RecognitionVersionManagerDialog.vue"
+import { recognitionCopy } from "@app/core/views/recognition/recognitionCopy"
 import { Button } from "@shadcn/ui/button"
 import { Label } from "@shadcn/ui/label"
 
 const settings = useSettings()
 const adapter = getRecognitionAdapter()
+const capabilities = resolveRecognitionCapabilities(adapter)
 const open = ref(false)
+const runtimeConfigOpen = ref(false)
 
-const supported = computed(() => adapter.supported)
 const resourcePath = computed(() => settings.getValue("recognition.resourcePath") ?? "")
 
 const status = ref<RecognitionModelStatus | null>(null)
@@ -23,7 +26,7 @@ let loadSeed = 0
 const loadStatus = async () => {
   const seed = ++loadSeed
   loadError.value = ""
-  if (!supported.value) {
+  if (!capabilities.canManageLocalModel) {
     status.value = null
     loadingStatus.value = false
     return
@@ -45,7 +48,7 @@ const loadStatus = async () => {
 watch(
   resourcePath,
   async (next, previous) => {
-    if (next.trim() !== (previous ?? "").trim() && supported.value) {
+    if (next.trim() !== (previous ?? "").trim() && capabilities.canChangeResourceFolder) {
       try {
         await adapter.setResourceRoot(next)
       } catch (error) {
@@ -58,10 +61,11 @@ watch(
 )
 
 const summary = computed(() => {
-  if (!supported.value) return "当前平台暂不支持角色识别"
+  if (!capabilities.supported) return recognitionCopy.unsupportedTitle
+  if (!capabilities.hasLocalInference) return recognitionCopy.cloudOnlyNoModel
   if (loadError.value) return loadError.value
   const current = status.value
-  if (!current) return loadingStatus.value ? "正在读取本地模型状态…" : "尚未安装模型资源，可在识别页下载最新版本"
+  if (!current) return loadingStatus.value ? "正在读取本地推理状态…" : "尚未安装模型资源，可在识别页下载最新版本"
   if (!current.installed) {
     if (current.installedVersions.length) return `当前模型不完整，本地已安装 ${current.installedVersions.length} 个版本目录`
     return "尚未安装模型资源，可在识别页下载最新版本"
@@ -80,12 +84,19 @@ const summary = computed(() => {
         </Label>
         <p class="text-muted-foreground text-xs">{{ summary }}</p>
       </div>
-      <Button variant="outline" size="sm" class="shrink-0" :disabled="!supported" @click="open = true">
-        <Settings2 class="size-3.5" />
-        管理模型
-      </Button>
+      <div class="flex shrink-0 items-center gap-2">
+        <Button v-if="capabilities.canConfigureRuntime" variant="outline" size="sm" @click="runtimeConfigOpen = true">
+          <SlidersHorizontal class="size-3.5" />
+          {{ recognitionCopy.runtimeConfigButton }}
+        </Button>
+        <Button variant="outline" size="sm" :disabled="!capabilities.canManageLocalModel" @click="open = true">
+          <Settings2 class="size-3.5" />
+          {{ recognitionCopy.manageLocalButton }}
+        </Button>
+      </div>
     </div>
   </div>
 
   <RecognitionVersionManagerDialog v-model:open="open" @changed="loadStatus" />
+  <RecognitionRuntimeConfigDialog v-model:open="runtimeConfigOpen" />
 </template>

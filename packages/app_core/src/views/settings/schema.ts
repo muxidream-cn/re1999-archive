@@ -228,7 +228,7 @@ export const SETTINGS = {
   },
   "recognition.inferenceMode": {
     label: "角色识别推理方式",
-    description: "识别页使用本地推理还是云端识别（也可在识别页左上角徽章旁的切换按钮修改）",
+    description: "识别页使用本地推理还是云端推理（也可在识别页左上角徽章旁的切换按钮修改）",
     valueType: "string",
     default: "local",
     storage: "local",

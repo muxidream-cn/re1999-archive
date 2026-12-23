@@ -50,6 +50,19 @@ pub const LABELS_PATH: &str = "review_model/review_labels.json";
 pub const DEFAULT_THRESHOLD: f32 = 0.178475;
 /// 默认返回候选数
 pub const DEFAULT_TOP_K: usize = 5;
+/// 候选数允许范围
+pub const MIN_TOP_K: usize = 1;
+pub const MAX_TOP_K: usize = 20;
+/// 自定义阈值允许范围（差异度）
+pub const MIN_CUSTOM_THRESHOLD: f32 = 0.001;
+pub const MAX_CUSTOM_THRESHOLD: f32 = 1.0;
+/// 运行时配置文件名（共享配置位于资源根目录，版本独立配置位于各自版本目录）
+pub const RUNTIME_CONFIG_FILE_NAME: &str = "runtime-config.json";
+/// 默认 ONNX Runtime intra-op 线程数
+pub const DEFAULT_INTRA_THREADS: usize = 4;
+/// ONNX Runtime intra-op 线程数允许范围
+pub const MIN_INTRA_THREADS: usize = 1;
+pub const MAX_INTRA_THREADS: usize = 16;
 /// CCIP 输入尺寸
 pub const CCIP_INPUT_SIZE: u32 = 384;
 /// 头部检测置信度阈值（`imgutils.detect.detect_heads` 默认值）
@@ -62,8 +75,6 @@ pub const HEAD_DEFAULT_IMGSZ: (u32, u32) = (640, 640);
 pub const PAD_X_RATIO: f32 = 0.35;
 pub const PAD_TOP_RATIO: f32 = 0.35;
 pub const PAD_BOTTOM_RATIO: f32 = 0.55;
-/// ONNX Runtime 线程数（对齐 Python 侧 4 线程限制，控制 CPU 与内存占用）
-pub const ORT_INTRA_THREADS: usize = 4;
 /// 单张图片大小上限（超限直接拒绝，避免解码占用过多内存）
 pub const MAX_IMAGE_BYTES: u64 = 100 * 1024 * 1024;
 /// 允许识别的图片扩展名（小写）

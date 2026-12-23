@@ -1,9 +1,9 @@
-//! Windows 本地角色识别模块入口与 Tauri 命令。
+//! 本地角色识别模块入口与 Tauri 命令（桌面端与 Android 端共用）。
 //!
 //! 模块划分：
 //! - `config`：推理口径、目录常量与清单地址
 //! - `types`：命令返回、事件与模型包清单类型
-//! - `detect` / `ccip` / `knn` / `engine`：不依赖 Tauri 的推理核心（后续 Android 可复用）
+//! - `detect` / `ccip` / `knn` / `engine`：不依赖 Tauri 的推理核心
 //! - `storage`：`current/` 与 `{version}/` 目录布局、完整性校验、对比复用、切换与清理
 //! - `releases`：GitHub Releases 版本列表与本地缓存
 //! - `model_store`：安装状态机、下载、进度事件、版本切换/删除与资源目录管理
@@ -15,6 +15,7 @@ mod engine;
 mod knn;
 mod model_store;
 mod releases;
+mod runtime_config;
 #[cfg(test)]
 mod tests;
 mod storage;
@@ -29,10 +30,11 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager as _, State};
 
 use crate::recognition::config::{
-    DEFAULT_TOP_K, IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_SCAN_IMAGES,
+    IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_SCAN_IMAGES, MAX_TOP_K, MIN_TOP_K,
 };
 use crate::recognition::types::{
-    RecognitionModelStatus, RecognitionResult, RecognitionScanImage, RecognitionScanResult,
+    RecognitionModelStatus, RecognitionResult, RecognitionRuntimeConfig,
+    RecognitionRuntimeConfigState, RecognitionScanImage, RecognitionScanResult,
     RecognitionVersionList,
 };
 
@@ -152,7 +154,8 @@ pub async fn set_recognition_resource_root(
     model_store::set_resource_root(&app, manager.inner(), &root)
 }
 
-/// 在系统文件管理器中打开角色识别资源文件夹
+/// 在系统文件管理器中打开角色识别资源文件夹（桌面端）
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn open_recognition_resource_folder(app: AppHandle, root: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -169,6 +172,13 @@ pub fn open_recognition_resource_folder(app: AppHandle, root: String) -> Result<
     app.opener()
         .open_path(canonical_root.to_string_lossy().into_owned(), None::<&str>)
         .map_err(|error| format!("打开角色识别资源文件夹失败：{error}"))
+}
+
+/// Android 端无法在系统文件管理器中打开应用私有模型目录
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn open_recognition_resource_folder(_app: AppHandle, _root: String) -> Result<(), String> {
+    Err("Android 端无法在系统文件管理器中打开应用私有模型目录，可在设置页查看资源路径".to_string())
 }
 
 /// 判断文件扩展名是否为受支持的图片
@@ -294,7 +304,7 @@ pub async fn recognize_local_image(
     top_k: Option<usize>,
 ) -> Result<RecognitionResult, String> {
     let image_path = validate_image_path(&path)?;
-    let top_k = top_k.unwrap_or(DEFAULT_TOP_K).clamp(1, 20);
+    let explicit_top_k = top_k;
     let app_handle = app.clone();
     // 推理为 CPU 密集操作，放到阻塞线程池并在引擎互斥锁上串行执行
     tokio::task::spawn_blocking(move || {
@@ -303,8 +313,41 @@ pub async fn recognize_local_image(
         let mut engine_guard = engine
             .lock()
             .map_err(|_| "识别引擎状态异常，请重试".to_string())?;
+        let top_k = explicit_top_k
+            .unwrap_or_else(|| engine_guard.top_k())
+            .clamp(MIN_TOP_K, MAX_TOP_K);
         engine_guard.recognize_file(&image_path, top_k)
     })
     .await
     .map_err(|e| format!("识别任务异常：{e}"))?
+}
+
+/// 读取本地推理运行时配置（共享开关、共享配置与各版本有效配置）
+#[tauri::command]
+pub async fn get_recognition_runtime_configs(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+) -> Result<RecognitionRuntimeConfigState, String> {
+    model_store::get_runtime_configs(&app, manager.inner()).await
+}
+
+/// 切换“所有版本共用同一份配置”开关
+#[tauri::command]
+pub async fn set_recognition_runtime_config_shared(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+    shared: bool,
+) -> Result<RecognitionRuntimeConfigState, String> {
+    model_store::set_runtime_config_shared(&app, manager.inner(), shared).await
+}
+
+/// 保存本地推理运行时配置（共用模式保存共享配置，非共用模式按版本保存）
+#[tauri::command]
+pub async fn save_recognition_runtime_config(
+    app: AppHandle,
+    manager: State<'_, RecognitionManager>,
+    version: Option<String>,
+    config: RecognitionRuntimeConfig,
+) -> Result<RecognitionRuntimeConfigState, String> {
+    model_store::save_runtime_config(&app, manager.inner(), version, config).await
 }

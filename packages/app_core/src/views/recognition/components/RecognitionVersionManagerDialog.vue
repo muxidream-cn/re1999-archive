@@ -5,6 +5,7 @@ import { toast } from "vue-sonner"
 import {
   getRecognitionAdapter,
   isRecognitionModelBusy,
+  resolveRecognitionCapabilities,
   type RecognitionModelEvent,
   type RecognitionModelStatus,
   type RecognitionVersionInfo,
@@ -24,6 +25,7 @@ const open = defineModel<boolean>("open", { default: false })
 const emit = defineEmits<{ changed: [] }>()
 
 const adapter = getRecognitionAdapter()
+const capabilities = resolveRecognitionCapabilities(adapter)
 
 const loading = ref(false)
 const refreshing = ref(false)
@@ -111,7 +113,7 @@ const progressPercent = computed(() => {
 })
 
 const summaryText = computed(() => {
-  if (!adapter.supported) return "当前平台暂不支持角色识别模型管理"
+  if (!capabilities.supported) return "当前平台暂不支持角色识别模型管理"
   const installedCount = status.value?.installedVersions.length ?? 0
   const parts = [
     activeVersion.value ? `当前使用 v${activeVersion.value}` : "尚未安装当前版本",
@@ -150,7 +152,7 @@ const applyLocalStatus = (next: RecognitionModelStatus) => {
 }
 
 const loadStatus = async () => {
-  if (!adapter.supported) {
+  if (!capabilities.supported) {
     status.value = null
     return
   }
@@ -164,7 +166,7 @@ const loadStatus = async () => {
 }
 
 const loadVersions = async (forceRefresh = false) => {
-  if (!adapter.supported) return
+  if (!capabilities.supported) return
   if (forceRefresh) refreshing.value = true
   else loading.value = true
   loadError.value = ""
@@ -361,7 +363,7 @@ watch(open, (visible) => {
 })
 
 onMounted(async () => {
-  if (!adapter.supported) return
+  if (!capabilities.supported) return
   try {
     const unlisten = await adapter.subscribeModelEvents({ onEvent: handleModelEvent })
     if (disposed) {
@@ -384,8 +386,8 @@ onBeforeUnmount(() => {
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      :show-close-button="false"
       class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 backdrop-blur-2xl sm:max-w-[620px]"
+      @pointer-down-outside.prevent
     >
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
@@ -396,18 +398,15 @@ onBeforeUnmount(() => {
             <DialogHeader class="gap-1">
               <DialogTitle class="text-base font-semibold tracking-tight">模型版本管理</DialogTitle>
               <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
-                向量文件来自 github.com/muxidream-cn/re1999-character-toolkit
+                向量文件来自 muxidream-cn/re1999-character-toolkit
               </DialogDescription>
             </DialogHeader>
           </div>
-          <Button variant="ghost" size="icon-sm" aria-label="关闭模型版本管理" @click="open = false">
-            <X />
-          </Button>
         </div>
       </div>
 
       <div class="flex max-h-[64vh] flex-col gap-4 overflow-y-auto px-5 py-4">
-        <template v-if="adapter.supported">
+        <template v-if="capabilities.supported">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="text-muted-foreground text-left text-xs">{{ summaryText }}</p>
             <Button size="sm" variant="outline" :disabled="loading || refreshing || busy" @click="checkForUpdates">
@@ -546,7 +545,7 @@ onBeforeUnmount(() => {
                   </template>
                   <template v-else>
                     <Button
-                      v-if="item.installed"
+                      v-if="item.installed && capabilities.canChangeResourceFolder"
                       variant="outline"
                       size="icon-sm"
                       aria-label="打开本地模型文件夹"
@@ -590,7 +589,10 @@ onBeforeUnmount(() => {
             <span>多个版本间内容相同的识别模型文件使用硬链接复用（同卷只保留一份数据），不会重复占用磁盘空间。</span>
           </p>
 
-          <div class="border-border/60 bg-background/30 text-muted-foreground flex flex-col rounded-lg border text-left text-[11px]">
+          <div
+            v-if="capabilities.canChangeResourceFolder"
+            class="border-border/60 bg-background/30 text-muted-foreground flex flex-col rounded-lg border text-left text-[11px]"
+          >
             <button
               type="button"
               class="hover:bg-muted/30 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 transition-colors"
@@ -621,7 +623,7 @@ onBeforeUnmount(() => {
         <Alert v-else>
           <Info />
           <AlertTitle>当前平台暂不支持角色识别</AlertTitle>
-          <AlertDescription>角色识别模型版本管理仅在桌面端本地识别中可用。</AlertDescription>
+          <AlertDescription>角色识别模型版本管理仅在支持本地推理的应用端可用。</AlertDescription>
         </Alert>
       </div>
 

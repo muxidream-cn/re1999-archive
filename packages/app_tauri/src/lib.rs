@@ -8,7 +8,7 @@ mod live2d_download;
 #[cfg(target_os = "windows")]
 mod live2d_pet;
 mod live2d_remote;
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 mod recognition;
 
 // Manager 提供 get_webview_window，只在桌面端与 debug 构建的分支里用到；
@@ -84,7 +84,7 @@ pub fn run() {
         .plugin(tauri_plugin_persisted_scope::init());
 
     let builder = builder.manage(live2d_download::Live2DDownloadManager::new());
-    #[cfg(desktop)]
+    #[cfg(any(desktop, target_os = "android"))]
     let builder = builder.manage(recognition::RecognitionManager::new());
     #[cfg(target_os = "windows")]
     let builder = builder.manage(live2d_pet::Live2DPetManager::new());
@@ -109,7 +109,23 @@ pub fn run() {
         live2d_download::list_live2d_download_jobs,
         live2d_download::get_live2d_download_job,
         live2d_download::resume_live2d_download_job,
-        live2d_download::cancel_live2d_download_job
+        live2d_download::cancel_live2d_download_job,
+        recognition::get_recognition_model_status,
+        recognition::install_recognition_models,
+        recognition::list_recognition_versions,
+        recognition::apply_recognition_version,
+        recognition::remove_recognition_version,
+        recognition::cancel_recognition_model_install,
+        recognition::remove_recognition_models,
+        recognition::get_recognition_default_resource_path,
+        recognition::set_recognition_resource_root,
+        recognition::open_recognition_resource_folder,
+        recognition::read_recognition_image_file,
+        recognition::scan_recognition_images,
+        recognition::recognize_local_image,
+        recognition::get_recognition_runtime_configs,
+        recognition::set_recognition_runtime_config_shared,
+        recognition::save_recognition_runtime_config
     ]);
 
     #[cfg(target_os = "windows")]
@@ -155,7 +171,10 @@ pub fn run() {
         recognition::open_recognition_resource_folder,
         recognition::recognize_local_image,
         recognition::read_recognition_image_file,
-        recognition::scan_recognition_images
+        recognition::scan_recognition_images,
+        recognition::get_recognition_runtime_configs,
+        recognition::set_recognition_runtime_config_shared,
+        recognition::save_recognition_runtime_config
     ]);
 
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
@@ -188,7 +207,10 @@ pub fn run() {
         recognition::open_recognition_resource_folder,
         recognition::recognize_local_image,
         recognition::read_recognition_image_file,
-        recognition::scan_recognition_images
+        recognition::scan_recognition_images,
+        recognition::get_recognition_runtime_configs,
+        recognition::set_recognition_runtime_config_shared,
+        recognition::save_recognition_runtime_config
     ]);
 
     builder

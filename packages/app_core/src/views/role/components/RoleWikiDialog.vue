@@ -35,7 +35,7 @@ const openOtherRoles = () => {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent :show-close-button="false" class="sm:max-w-sm">
+    <DialogContent class="sm:max-w-sm" @pointer-down-outside.prevent>
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2 text-lg">
           <BookOpen class="size-6" />

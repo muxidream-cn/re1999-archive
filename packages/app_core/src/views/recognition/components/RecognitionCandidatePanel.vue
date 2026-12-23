@@ -96,7 +96,7 @@ const handleTabChange = (value: unknown) => {
         <ListOrdered class="text-primary size-4" />
         候选角色
       </CardTitle>
-      <CardDescription>按头部展示最匹配的 Top-K 角色；差异度越低越像，低于阈值才判定为可信。</CardDescription>
+      <CardDescription>差异度越低越像，低于阈值才判定为可信。</CardDescription>
     </CardHeader>
 
     <CardContent class="flex min-h-0 flex-1 flex-col gap-3">
@@ -106,7 +106,7 @@ const handleTabChange = (value: unknown) => {
       >
         <Sparkles class="text-muted-foreground size-5" />
         <p class="text-sm font-medium">等待识别</p>
-        <p class="text-muted-foreground text-xs">置入图片或选择缩略图后，这里会按头部列出最匹配的角色候选、相似度与置信度。</p>
+        <p class="text-muted-foreground text-xs">置入图片后，这里会按头部列出最匹配的角色候选、相似度与置信度。</p>
       </div>
 
       <template v-else>

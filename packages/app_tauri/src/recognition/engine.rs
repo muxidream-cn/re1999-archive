@@ -19,12 +19,14 @@ use ort::session::Session;
 
 use crate::recognition::ccip::CcipEncoder;
 use crate::recognition::config::{
-    round_dp, CCIP_MODEL_PATH, DEFAULT_THRESHOLD, EMBEDDINGS_PATH, HEAD_DEFAULT_IMGSZ,
-    HEAD_MODEL_PATH, LABELS_PATH, MANIFEST_FILE_NAME, ORT_INTRA_THREADS,
+    round_dp, CCIP_MODEL_PATH, EMBEDDINGS_PATH, HEAD_DEFAULT_IMGSZ, HEAD_MODEL_PATH, LABELS_PATH,
+    MANIFEST_FILE_NAME,
 };
 use crate::recognition::detect::{detect_heads, expand_crop};
 use crate::recognition::knn::KnnIndex;
-use crate::recognition::types::{ModelManifest, RecognitionHead, RecognitionResult};
+use crate::recognition::types::{
+    ModelManifest, RecognitionHead, RecognitionResult, RecognitionRuntimeConfig,
+};
 
 /// ONNX Runtime 进程级环境：每个进程只允许初始化一次
 static ONNX_ENV: OnceLock<Environment> = OnceLock::new();
@@ -62,12 +64,23 @@ pub struct RecognitionEngine {
     ccip: CcipEncoder,
     knn: KnnIndex,
     threshold: f32,
+    /// 默认返回候选数（运行时配置）
+    top_k: usize,
 }
 
 impl RecognitionEngine {
-    /// 从已安装的模型版本目录加载全部模型
+    /// 从已安装的模型版本目录加载全部模型（使用默认运行时配置）
     pub fn load(model_dir: &Path) -> Result<Self, String> {
+        Self::load_with_config(model_dir, RecognitionRuntimeConfig::default())
+    }
+
+    /// 按指定运行时配置加载模型（线程数与阈值在会话创建时生效）
+    pub fn load_with_config(
+        model_dir: &Path,
+        runtime: RecognitionRuntimeConfig,
+    ) -> Result<Self, String> {
         let started = Instant::now();
+        let runtime = runtime.normalized();
         let manifest_path = model_dir.join(MANIFEST_FILE_NAME);
         let manifest_raw = fs::read_to_string(&manifest_path)
             .map_err(|e| format!("读取模型包清单 {} 失败：{e}", manifest_path.display()))?;
@@ -93,29 +106,37 @@ impl RecognitionEngine {
         }
 
         let meta = manifest.model.clone();
-        let threshold = if meta.threshold > 0.0 {
-            meta.threshold
+        let manifest_threshold = if meta.threshold > 0.0 {
+            Some(meta.threshold)
         } else {
-            DEFAULT_THRESHOLD
+            None
         };
+        let threshold = runtime.effective_threshold(manifest_threshold);
 
         let env = onnx_env()?;
-        let head_session = build_session(env, &head_path)?;
+        let head_session = build_session(env, &head_path, runtime.intra_threads)?;
         let head_imgsz = head_session
             .metadata()
             .ok()
             .and_then(|metadata| metadata.custom("imgsz"))
             .and_then(|raw| parse_imgsz(&raw))
             .unwrap_or(HEAD_DEFAULT_IMGSZ);
-        let ccip_session = build_session(env, &ccip_path)?;
+        let ccip_session = build_session(env, &ccip_path, runtime.intra_threads)?;
         let knn = KnnIndex::load(&embeddings_path, &labels_path, &meta)?;
 
         log::info!(
-            "[recognition] 引擎加载完成（{:.2}s）：向量={} 角色={} 阈值={} 头检测输入={}x{}",
+            "[recognition] 引擎加载完成（{:.2}s）：向量={} 角色={} 阈值={}（{}） 线程={} TopK={} 头检测输入={}x{}",
             started.elapsed().as_secs_f32(),
             knn.n_vectors(),
             knn.n_roles(),
             threshold,
+            if runtime.threshold.is_some() {
+                "自定义"
+            } else {
+                "模型默认"
+            },
+            runtime.intra_threads,
+            runtime.top_k,
             head_imgsz.0,
             head_imgsz.1
         );
@@ -126,7 +147,13 @@ impl RecognitionEngine {
             ccip: CcipEncoder::new(ccip_session),
             knn,
             threshold,
+            top_k: runtime.top_k,
         })
+    }
+
+    /// 当前引擎默认返回候选数
+    pub fn top_k(&self) -> usize {
+        self.top_k
     }
 
     /// 识别本地图片文件
@@ -230,11 +257,11 @@ impl RecognitionEngine {
     }
 }
 
-/// 创建 ONNX 会话（限制线程数，控制 CPU 与内存占用）
-fn build_session(env: &Environment, path: &Path) -> Result<Session, String> {
+/// 创建 ONNX 会话（按运行时配置限制 intra-op 线程数，控制 CPU 与内存占用）
+fn build_session(env: &Environment, path: &Path, intra_threads: usize) -> Result<Session, String> {
     let mut builder = Session::builder(env).map_err(|e| format!("创建 ONNX 会话失败：{e}"))?;
     builder = builder
-        .with_intra_threads(ORT_INTRA_THREADS)
+        .with_intra_threads(intra_threads)
         .map_err(|e| format!("设置 ONNX 线程数失败：{e}"))?;
     builder = builder
         .with_inter_threads(1)

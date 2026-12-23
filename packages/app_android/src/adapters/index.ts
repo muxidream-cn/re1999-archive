@@ -1,4 +1,5 @@
 import { configureFileSaver } from "@app/core/adapters/fileSaver"
+import { configureRecognitionAdapter } from "@app/core/adapters/recognition"
 import { configureSpider } from "@app/core/adapters/spider"
 import { configureUpdater } from "@app/core/adapters/updater"
 import { configureUtils } from "@app/core/adapters/utils"
@@ -6,6 +7,7 @@ import { configureApiClient } from "@app/core/apis/client"
 
 import { createAndroidFileSaver } from "@/adapters/fileSaver"
 import { createAndroidHttpClient } from "@/adapters/http"
+import { createAndroidRecognitionAdapter } from "@/adapters/recognition"
 import { spiderConfig } from "@/adapters/spider"
 import { androidUpdater } from "@/adapters/updater"
 import { createAndroidUtils } from "@/adapters/utils"
@@ -20,4 +22,6 @@ export const bootstrap = () => {
   configureUpdater(androidUpdater)
   // 配置首页蜘蛛，按端提供缩放与定位
   configureSpider(spiderConfig)
+  // 配置角色识别：Android 端当前使用云端整图识别，本地识别命令骨架已就绪
+  configureRecognitionAdapter(createAndroidRecognitionAdapter())
 }
