@@ -55,16 +55,20 @@ const resetSwipedDrawer = () => {
   })
 }
 
-/** 统一关闭入口：返回按钮、Escape、右滑和主动关闭都走这里 */
-const requestClose = async () => {
-  if (closing || !open.value) return
+/**
+ * 统一关闭入口：返回按钮、Escape、右滑和主动关闭都走这里
+ * @returns 是否真正执行了关闭（被守卫拒绝或已经关闭时返回 false）
+ */
+const requestClose = async (): Promise<boolean> => {
+  if (closing || !open.value) return false
   closing = true
   try {
     if (props.beforeClose && !(await props.beforeClose())) {
       resetSwipedDrawer()
-      return
+      return false
     }
     open.value = false
+    return true
   } finally {
     closing = false
   }
@@ -88,7 +92,7 @@ const handleOpenChange = (value: boolean) => {
  */
 const syncRegistration = (visible: boolean) => {
   if (visible && !unregister) {
-    unregister = registerMobileDrawer(() => void requestClose())
+    unregister = registerMobileDrawer(() => requestClose())
     return
   }
   if (!visible && unregister) {
