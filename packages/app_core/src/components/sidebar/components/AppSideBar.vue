@@ -1,19 +1,5 @@
 <script setup lang="ts">
-import {
-  AudioWaveform,
-  BookOpen,
-  Bot,
-  Command,
-  Database,
-  Frame,
-  GalleryVerticalEnd,
-  Map,
-  PieChart,
-  Server,
-  Settings2,
-  SquareTerminal,
-  Wallpaper,
-} from "@lucide/vue"
+import { AudioWaveform, BookOpen, Command, Database, Server, Settings, Wallpaper } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import NavMain from "@app/core/components/sidebar/components/NavMain.vue"
@@ -135,7 +121,7 @@ const data = {
     {
       title: "设置",
       url: "/settings",
-      icon: Settings2,
+      icon: Settings,
       items: settingsNavItems,
     },
   ],

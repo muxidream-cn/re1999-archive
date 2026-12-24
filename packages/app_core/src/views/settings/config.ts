@@ -1,27 +1,24 @@
-import { Images, Info, Megaphone, RefreshCcw, ScanFace, Settings2, UserRound } from "@lucide/vue"
+import { Info, Megaphone, Palette, PawPrint, ScanFace, Settings2, UserRound } from "@lucide/vue"
 
 import { isAppWindowSupported } from "@app/core/adapters/appWindow"
 import { getLive2DAdapter } from "@app/core/adapters/live2d"
 import { getRecognitionAdapter, resolveRecognitionCapabilities } from "@app/core/adapters/recognition"
-import { hasUpdater } from "@app/core/adapters/updater"
 import { openUrl } from "@app/core/adapters/utils"
 import useDevice from "@app/core/hooks/useDevice"
-import useSystem from "@app/core/hooks/useSystem"
-import useTheme from "@app/core/hooks/useTheme"
+import { OFFICIAL_WEBSITE_URL } from "@app/core/utils/platform"
+import { createSvgIcon } from "@app/core/utils/svgIcon"
 import { settingMeta } from "@app/core/views/settings/schema.js"
 
 import AboutSection from "./components/AboutSection.vue"
 import AnnouncementSection from "./components/AnnouncementSection.vue"
 import GithubSettings from "./components/GithubSettings.vue"
 import Live2DSettingsSources from "./components/Live2DSettingsSources.vue"
+import QuickActionsSettings from "./components/QuickActionsSettings.vue"
 import RecognitionSettingsPanel from "./components/RecognitionSettingsPanel.vue"
-import UpdateSection from "./components/UpdateSection.vue"
+import ThemeSettingsPanel from "./components/ThemeSettingsPanel.vue"
 import { defineSettingsField, type AboutAppInfo, type SettingsSectionConfig } from "./types"
 
 const currentVersion: string = import.meta.env.VITE_APP_VERSION
-
-// useSystem() 只创建闭包，不在模块加载期访问 DOM / Pinia；点击时才真正执行背景操作
-const { changeBG, clearBG } = useSystem()
 
 /** 组件透明度的取值范围来自 Schema，避免 UI 与存储两侧各写一套 */
 const opacityBounds = settingMeta("general.componentOpacity").bounds
@@ -40,7 +37,6 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
   const live2dAdapter = getLive2DAdapter()
   const live2dPathFieldAvailable = live2dAdapter.supported && live2dAdapter.storageMode === "filesystem" && live2dAdapter.canPickDirectory
   const recognitionCapabilities = resolveRecognitionCapabilities(getRecognitionAdapter())
-  const updaterAvailable = hasUpdater()
 
   return [
     {
@@ -49,12 +45,6 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
       icon: Settings2,
       visible: true,
       fields: [
-        {
-          ...defineSettingsField("general.theme", {
-            type: "select",
-            options: settingMeta("general.theme").options,
-          }),
-        },
         ...(appWindowSupported
           ? [
               {
@@ -71,26 +61,25 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
             ]
           : []),
         {
-          key: "general.changeBackground",
-          type: "action",
-          label: "切换背景图",
-          description: "更换随机壁纸",
-          buttonLabel: "切换",
-          // 深色模式不显示背景，禁用可避免切换后看不到效果；函数形式随主题/系统外观实时更新
-          disabled: () => useTheme().isDark.value,
-          disabledHint: "仅浅色模式可用",
-          action: () => {
-            void changeBG(true).catch((err: unknown) => console.warn("背景切换失败", err instanceof Error ? err.message : "未知错误"))
-          },
+          ...defineSettingsField("general.language", {
+            type: "select",
+            options: settingMeta("general.language").options,
+            disabled: true,
+          }),
         },
-        {
-          key: "general.clearBackground",
-          type: "action",
-          label: "清除背景图",
-          description: "清除后保持无背景，直到再次点击「切换背景图」",
-          buttonLabel: "清除",
-          action: () => clearBG(),
-        },
+      ],
+      // 便捷功能开关与配置入口（右上角快捷按钮的多选与排序）
+      component: QuickActionsSettings,
+    },
+    {
+      id: "theme",
+      title: "主题",
+      icon: Palette,
+      visible: true,
+      // 主题模式选择与背景图入口（含切换/清除抽屉）由自定义组件渲染
+      component: ThemeSettingsPanel,
+      componentFirst: true,
+      fields: [
         {
           ...defineSettingsField("general.componentOpacity", {
             type: "slider",
@@ -103,28 +92,20 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
         {
           ...defineSettingsField("general.containerColor", { type: "color" }),
         },
-        {
-          ...defineSettingsField("general.language", {
-            type: "select",
-            options: settingMeta("general.language").options,
-            disabled: true,
-          }),
-        },
-        {
-          ...defineSettingsField("general.simpleMenu", {
-            type: "select",
-            options: settingMeta("general.simpleMenu").options,
-            disabled: true,
-          }),
-        },
       ],
+    },
+    {
+      id: "network",
+      title: "Github 配置",
+      icon: createSvgIcon("github"),
+      visible: true,
       // GitHub Token 与 GitHub 代理由 Live2D 远程资源与角色识别共用，所有端统一展示
       component: GithubSettings,
     },
     {
       id: "live2d",
       title: "Live2D",
-      icon: Images,
+      icon: PawPrint,
       visible: true,
       // 资源文件夹字段仅在支持桌面端本地目录的端展示；Web 端由自定义组件提供来源配置
       fields: live2dPathFieldAvailable
@@ -158,7 +139,7 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
             },
           ]
         : [],
-      // 模型版本管理排在资源文件夹字段之前
+      // 本地推理模型版本管理排在资源文件夹字段之前
       component: RecognitionSettingsPanel,
       componentFirst: true,
     },
@@ -193,14 +174,6 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
       },
     },
     {
-      id: "update",
-      title: "更新设置",
-      icon: RefreshCcw,
-      // 未配置更新适配器的端（Web）没有 UpdateDialog 与更新能力，隐藏该分区
-      visible: updaterAvailable,
-      component: UpdateSection,
-    },
-    {
       id: "account",
       title: "账户",
       icon: UserRound,
@@ -226,10 +199,10 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
           name: "默默的小站：游戏壁纸",
           version: currentVersion,
           description: "《重返未来：1999》游戏壁纸收录与下载工具",
-          // 链接按展示顺序排列，tauriOnly 的条目在 web 端不显示
+          // 链接按展示顺序排列
           links: [
             { label: "项目地址", url: "https://github.com/muxidream-cn/re1999-archive" },
-            { label: "网站地址", url: "https://download.muxidream.cn", hide: isWeb.value },
+            { label: "项目官网", url: OFFICIAL_WEBSITE_URL, hide: isWeb.value },
             { label: "隐私协议", url: "/privacyPolicy.html" },
           ],
           copyright: "Copyright © 2026 默默 (MoMo). 保留所有权利.",

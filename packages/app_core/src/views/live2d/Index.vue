@@ -1,20 +1,6 @@
 <script setup lang="ts">
-import {
-  Check,
-  CircleAlert,
-  FolderOpen,
-  Globe,
-  Images,
-  Loader,
-  PawPrint,
-  RefreshCcw,
-  RotateCcw,
-  Settings2,
-  Sparkles,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "@lucide/vue"
+import { Check, CircleAlert, FolderOpen, Globe, Loader, PawPrint, RefreshCcw, RotateCcw, Settings2, Sparkles, X, ZoomIn, ZoomOut } from "@lucide/vue"
+import { breakpointsTailwind, useBreakpoints } from "@vueuse/core"
 import { toast } from "vue-sonner"
 
 import {
@@ -25,6 +11,7 @@ import {
   type Live2DPetSession,
 } from "@app/core/adapters/live2d"
 import Live2DStage from "@app/core/components/custom/live2d/Live2DStage.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
 import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
@@ -36,8 +23,11 @@ import { Button } from "@shadcn/ui/button"
 import { Card } from "@shadcn/ui/card"
 import { Input } from "@shadcn/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@shadcn/ui/sheet"
 
 import Live2DDownloadDialog from "./components/Live2DDownloadDialog.vue"
+import Live2DMotionPanel from "./components/Live2DMotionPanel.vue"
+import Live2DSettingsDrawer from "./components/Live2DSettingsDrawer.vue"
 import Live2DWebLocalManagerDialog from "./components/Live2DWebLocalManagerDialog.vue"
 import Live2DWebSourceManagerDialog from "./components/Live2DWebSourceManagerDialog.vue"
 import Live2DWebSourcePanel from "./components/Live2DWebSourcePanel.vue"
@@ -45,6 +35,7 @@ import Live2DWebSourcePanel from "./components/Live2DWebSourcePanel.vue"
 import type { Live2DModelInfo, Live2DStageHandle, Live2DStageStatus } from "@app/core/utils/live2d"
 
 const router = useRouter()
+const { isMobile } = useDevice()
 const settings = useSettings()
 const adapter = getLive2DAdapter()
 const downloadStore = useLive2DDownloadStore()
@@ -63,6 +54,16 @@ const fixedStorageMode = adapterSupported && adapter.storageMode === "filesystem
 const downloadDialogOpen = ref(false)
 const webSourceDialogOpen = ref(false)
 const webLocalDialogOpen = ref(false)
+/** 移动端 Live2D 设置抽屉开关（桌面端仍使用各自的模型管理弹窗） */
+const settingsDrawerOpen = ref(false)
+/** 移动端动作与表情抽屉开关（移动端与桌面窄屏使用；宽屏固定在舞台右侧栏） */
+const controlsDrawerOpen = ref(false)
+const breakpoints = useBreakpoints(breakpointsTailwind)
+/** 宽屏（≥ lg）：动作/表情固定展示在舞台右侧栏；更窄时统一收进右侧抽屉 */
+const inlineMotionPanel = computed(() => !isMobile.value && breakpoints.greaterOrEqual("lg").value)
+watch(inlineMotionPanel, (inline) => {
+  if (inline) controlsDrawerOpen.value = false
+})
 const petOpening = ref(false)
 const petSession = ref<Live2DPetSession | null>(null)
 
@@ -103,39 +104,6 @@ const activeExpression = ref("")
 
 let listSeed = 0
 let unsubscribePetSession: (() => void) | null = null
-
-const MOTION_LABELS: Record<string, string> = {
-  b_idle: "待机",
-  b_diantou: "点头",
-  b_ditou: "低头",
-  b_liaofa: "撩发",
-  b_yangtou: "仰头",
-  b_yaotou: "摇头",
-  t_bizui: "嘟嘴",
-  t_chijing: "吃惊",
-  t_chijing_bizui: "吃惊·嘟嘴",
-  t_haixiu: "害羞",
-  t_haixiu_bizui: "害羞·嘟嘴",
-  t_idle: "面部待机",
-  t_kaixin: "开心",
-  t_kaixin_bizui: "开心·嘟嘴",
-  t_nanguo: "难过",
-  t_nanguo_bizui: "难过·嘟嘴",
-  t_shengqi: "生气",
-  t_shengqi_bizui: "生气·嘟嘴",
-}
-
-const EXPRESSION_LABELS: Record<string, string> = {
-  e_idle: "默认",
-  e_kaixin: "开心",
-  e_shengqi: "生气",
-  e_nanguo: "难过",
-  e_chijing: "吃惊",
-  e_haixiu: "害羞",
-}
-
-const formatMotionLabel = (group: string) => MOTION_LABELS[group] ?? group
-const formatExpressionLabel = (id: string) => EXPRESSION_LABELS[id] ?? id
 
 const motionOptions = computed(() => stageInfo.value?.motions ?? [])
 const expressionOptions = computed(() => stageInfo.value?.expressions ?? [])
@@ -216,6 +184,31 @@ const openDownloadDialog = () => {
   if (!adapterSupported || !canDownloadRemote) return
   if (listing.value) return
   downloadDialogOpen.value = true
+}
+
+/** 移动端统一打开右侧 Live2D 设置抽屉，桌面端保持原有的模型管理弹窗/设置页跳转 */
+const openSettings = () => {
+  settingsDrawerOpen.value = true
+}
+
+const openSourceManager = () => {
+  if (isMobile.value) settingsDrawerOpen.value = true
+  else webSourceDialogOpen.value = true
+}
+
+const openLocalManager = () => {
+  if (isMobile.value) settingsDrawerOpen.value = true
+  else webLocalDialogOpen.value = true
+}
+
+const openDownloadManager = () => {
+  if (isMobile.value) settingsDrawerOpen.value = true
+  else openDownloadDialog()
+}
+
+const openFolderSettings = () => {
+  if (isMobile.value) settingsDrawerOpen.value = true
+  else goToSettings()
 }
 
 const petButtonDisabled = computed(
@@ -473,15 +466,22 @@ const loadModels = async (preferredModel?: string, preferredRoot?: string) => {
 
 /**
  * Web 模型源弹窗内下载/删除/清除缓存后同步刷新主页面模型列表
- * @param payload
- * @param payload.action
- * @param payload.modelName
- * @param payload.root
+ * @param payload 变更事件
+ * @param payload.action 变更动作
+ * @param payload.modelName 发生变化的模型目录
+ * @param payload.root 发生变化的模型所属资源根
  */
 const handleWebModelsChanged = (payload: { action: "download" | "delete" | "clear"; modelName?: string; root?: string }) => {
   if (payload.action === "download" && payload.modelName) void loadModels(payload.modelName, payload.root)
   else void loadModels()
 }
+
+/**
+ * 关闭移动端设置抽屉后刷新模型列表（抽屉内可能下载、导入、删除模型或切换模型源）
+ */
+watch(settingsDrawerOpen, (open, wasOpen) => {
+  if (wasOpen && !open) void loadModels()
+})
 
 const onStageStatusChange = (next: Live2DStageStatus) => {
   stageStatus.value = next
@@ -559,7 +559,6 @@ onBeforeUnmount(() => {
     <div class="flex w-full min-w-0 flex-col gap-3 p-1 pb-4">
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b pb-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2 text-left">
-          <span class="text-muted-foreground text-xs">当前模型</span>
           <Select v-model="selectedModelKey" :disabled="listing || !modelCount">
             <SelectTrigger class="h-8 w-72 max-w-full sm:w-80" aria-label="选择 Live2D 模型">
               <SelectValue placeholder="未发现模型" />
@@ -596,31 +595,41 @@ onBeforeUnmount(() => {
             <CircleAlert v-else-if="statusVariant === 'destructive'" class="size-3" />
             {{ statusText }}
           </Badge>
-          <Button v-if="browserResourceMode" size="sm" title="添加、切换或删除来自 GitHub 源的模型" @click="webSourceDialogOpen = true">
-            <Settings2 class="size-3.5" />
-            Github 模型
+          <Button v-if="!inlineMotionPanel" size="sm" variant="outline" title="打开动作与表情列表" @click="controlsDrawerOpen = true">
+            <Sparkles class="size-3.5" />
+            动作/表情
           </Button>
-          <Button
-            v-if="adapterSupported && canDownloadRemote"
-            size="sm"
-            :disabled="listing || !adapterSupported || !canDownloadRemote || (fixedStorageMode && !resourcePath.trim())"
-            :title="downloadButtonHint"
-            @click="openDownloadDialog"
-          >
+          <template v-if="!isMobile">
+            <Button v-if="browserResourceMode" size="sm" title="添加、切换或删除来自 GitHub 源的模型" @click="webSourceDialogOpen = true">
+              <Settings2 class="size-3.5" />
+              Github 模型
+            </Button>
+            <Button
+              v-if="adapterSupported && canDownloadRemote"
+              size="sm"
+              :disabled="listing || !adapterSupported || !canDownloadRemote || (fixedStorageMode && !resourcePath.trim())"
+              :title="downloadButtonHint"
+              @click="openDownloadDialog"
+            >
+              <Settings2 class="size-3.5" />
+              管理模型
+            </Button>
+            <Button
+              v-if="browserResourceMode"
+              variant="outline"
+              size="sm"
+              title="打开本地模型管理：导入本地文件夹、删除已导入模型并查看本地库占用"
+              @click="webLocalDialogOpen = true"
+            >
+              <FolderOpen class="size-3.5" />
+              本地模型
+            </Button>
+          </template>
+          <Button v-else size="sm" variant="outline" title="打开 Live2D 设置：模型源、本地模型、缓存与桌宠设置" @click="openSettings">
             <Settings2 class="size-3.5" />
-            模型管理
+            设置
           </Button>
 
-          <Button
-            v-if="browserResourceMode"
-            variant="outline"
-            size="sm"
-            title="打开本地模型管理：导入本地文件夹、删除已导入模型并查看本地库占用"
-            @click="webLocalDialogOpen = true"
-          >
-            <FolderOpen class="size-3.5" />
-            本地模型
-          </Button>
           <Button
             v-if="adapterSupported && canUseDesktopPet"
             variant="outline"
@@ -720,7 +729,7 @@ onBeforeUnmount(() => {
           <p class="text-muted-foreground text-xs leading-relaxed">
             Web 端不依赖本地文件系统，可通过「管理源」添加并切换 GitHub 模型源，或导入本地模型文件夹。模型文件会按需缓存在浏览器本地存储中。
           </p>
-          <Live2DWebSourcePanel class="w-full" @open-source="webSourceDialogOpen = true" @open-local="webLocalDialogOpen = true" />
+          <Live2DWebSourcePanel class="w-full" @open-source="openSourceManager" @open-local="openLocalManager" />
         </div>
         <div v-else class="mx-auto flex max-w-lg flex-col items-center gap-3">
           <div class="bg-primary/15 text-primary flex size-12 items-center justify-center rounded-2xl">
@@ -731,9 +740,9 @@ onBeforeUnmount(() => {
             Live2D 模型文件不随应用分发，请在设置中选择自行下载的资源根目录。目录结构与示例项目保持一致，例如
             <code class="bg-muted rounded px-1 py-0.5 font-mono text-[11px]">300301_hujisheng/300301_hujisheng.model3.json</code>。
           </p>
-          <Button size="sm" @click="goToSettings">
+          <Button size="sm" @click="openFolderSettings">
             <Settings2 class="size-3.5" />
-            前往设置
+            {{ isMobile ? "打开设置" : "前往设置" }}
           </Button>
         </div>
       </Card>
@@ -750,7 +759,7 @@ onBeforeUnmount(() => {
               <RefreshCcw class="size-3.5" />
               重新扫描
             </Button>
-            <Button size="sm" @click="goToSettings">
+            <Button size="sm" @click="openFolderSettings">
               <Settings2 class="size-3.5" />
               {{ settingsActionLabel }}
             </Button>
@@ -770,7 +779,7 @@ onBeforeUnmount(() => {
           <p class="text-muted-foreground text-xs leading-relaxed">
             请通过「模型源」刷新远程角色列表并按需下载模型，或使用「本地模型管理」导入本地模型文件夹。
           </p>
-          <Button size="sm" @click="webSourceDialogOpen = true">
+          <Button size="sm" @click="openSourceManager">
             <Settings2 class="size-3.5" />
             打开模型源
           </Button>
@@ -789,21 +798,21 @@ onBeforeUnmount(() => {
           <p class="text-muted-foreground text-xs leading-relaxed">
             {{
               resourcePath.trim()
-                ? "请通过「模型管理」选择 GitHub 模型源并按需下载模型，下载的模型会保存到应用私有存储目录。"
+                ? `请通过「${isMobile ? "设置" : "管理模型"}」选择 GitHub 模型源并按需下载模型，下载的模型会保存到应用私有存储目录。`
                 : "正在初始化应用私有存储目录，请稍候。"
             }}
           </p>
-          <Button size="sm" :disabled="!resourcePath.trim()" @click="downloadDialogOpen = true">
+          <Button size="sm" :disabled="!resourcePath.trim()" @click="openDownloadManager">
             <Loader v-if="!resourcePath.trim()" class="size-3.5 animate-spin" />
             <Settings2 v-else class="size-3.5" />
-            {{ resourcePath.trim() ? "管理模型" : "准备中..." }}
+            {{ resourcePath.trim() ? (isMobile ? "打开设置" : "管理模型") : "准备中..." }}
           </Button>
         </div>
       </Card>
 
       <div v-else class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
         <Card
-          class="ring-border/50 relative flex h-[min(72vh,620px)] min-h-[420px] flex-col overflow-hidden border-0 p-0 shadow-[0_18px_60px_-32px_rgba(99,102,241,0.65)] ring-1 lg:h-[calc(100vh-var(--header-height)-var(--status-bar-height)-12rem)] lg:min-h-[560px]"
+          class="ring-border/50 relative flex h-[min(72vh,620px)] min-h-[420px] flex-col overflow-hidden border-0 p-0 ring-1 lg:h-[calc(100vh-var(--header-height)-var(--status-bar-height)-12rem)] lg:min-h-[560px]"
         >
           <div
             class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,color-mix(in_srgb,var(--color-primary)_22%,transparent),transparent_52%),radial-gradient(circle_at_82%_78%,rgba(14,165,233,0.16),transparent_46%),linear-gradient(160deg,rgba(15,23,42,0.88),rgba(30,41,59,0.55))]"
@@ -826,62 +835,16 @@ onBeforeUnmount(() => {
           </div>
         </Card>
 
-        <div class="flex min-w-0 flex-col gap-3">
-          <Card class="ring-border/50 bg-card/75 flex min-h-0 flex-col gap-3 border-0 p-4 ring-1 backdrop-blur-xl">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 text-sm font-medium">
-                <Sparkles class="text-primary size-4" />
-                动作
-              </div>
-              <Badge variant="outline" class="text-muted-foreground">{{ motionOptions.length }}</Badge>
-            </div>
-            <div v-if="motionOptions.length" class="grid max-h-80 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
-              <Button
-                v-for="group in motionOptions"
-                :key="group"
-                :variant="activeMotion === group ? 'default' : 'outline'"
-                size="sm"
-                class="justify-start overflow-hidden"
-                :title="group"
-                :disabled="controlsDisabled"
-                @click="handlePlayMotion(group)"
-              >
-                <Check v-if="activeMotion === group" class="size-3 shrink-0" />
-                <span class="truncate">{{ formatMotionLabel(group) }}</span>
-              </Button>
-            </div>
-            <p v-else class="text-muted-foreground text-xs leading-relaxed">模型就绪后将在此展示可播放的动作组。</p>
-          </Card>
-
-          <Card class="ring-border/50 bg-card/75 flex min-h-0 flex-col gap-3 border-0 p-4 ring-1 backdrop-blur-xl">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 text-sm font-medium">
-                <Images class="text-primary size-4" />
-                表情
-              </div>
-              <Badge variant="outline" class="text-muted-foreground">{{ expressionOptions.length }}</Badge>
-            </div>
-            <div v-if="expressionOptions.length" class="grid max-h-72 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
-              <Button
-                v-for="expressionId in expressionOptions"
-                :key="expressionId"
-                :variant="activeExpression === expressionId ? 'default' : 'outline'"
-                size="sm"
-                class="justify-start overflow-hidden"
-                :title="expressionId"
-                :disabled="controlsDisabled"
-                @click="handleSetExpression(expressionId)"
-              >
-                <Check v-if="activeExpression === expressionId" class="size-3 shrink-0" />
-                <span class="truncate">{{ formatExpressionLabel(expressionId) }}</span>
-              </Button>
-            </div>
-            <p v-else class="text-muted-foreground text-xs leading-relaxed">模型就绪后将在此展示可切换的表情。</p>
-          </Card>
-
-          <div class="text-muted-foreground px-1 text-left text-[11px] leading-relaxed">
-            提示：300301_hujisheng 没有可点击区域（HitAreas），以动作播放与表情切换为主。
-          </div>
+        <div v-if="inlineMotionPanel" class="flex min-w-0 flex-col gap-3">
+          <Live2DMotionPanel
+            :motions="motionOptions"
+            :expressions="expressionOptions"
+            :active-motion="activeMotion"
+            :active-expression="activeExpression"
+            :disabled="controlsDisabled"
+            @play-motion="handlePlayMotion"
+            @set-expression="handleSetExpression"
+          />
         </div>
       </div>
     </div>
@@ -900,5 +863,34 @@ onBeforeUnmount(() => {
       @models-changed="handleWebModelsChanged"
     />
     <Live2DWebLocalManagerDialog v-if="browserResourceMode" v-model:open="webLocalDialogOpen" @changed="loadModels()" />
+
+    <!-- 移动端 Live2D 设置抽屉：资源文件夹、本地/GitHub 模型管理、缓存与桌宠设置 -->
+    <Live2DSettingsDrawer v-model:open="settingsDrawerOpen" />
+
+    <!-- 动作与表情抽屉（移动端及桌面窄屏）：从右侧滑入，透明遮罩 -->
+    <Sheet v-if="!inlineMotionPanel" v-model:open="controlsDrawerOpen">
+      <SheetContent
+        side="right"
+        :overlay-blur="false"
+        overlay-class="bg-transparent"
+        class="gap-0 p-0 data-[side=right]:w-1/2 data-[side=right]:sm:max-w-none"
+      >
+        <SheetHeader class="border-b p-4">
+          <SheetTitle>动作与表情</SheetTitle>
+        </SheetHeader>
+        <div class="min-h-0 flex-1 overflow-y-auto p-4">
+          <Live2DMotionPanel
+            :motions="motionOptions"
+            :expressions="expressionOptions"
+            :active-motion="activeMotion"
+            :active-expression="activeExpression"
+            :disabled="controlsDisabled"
+            single-column
+            @play-motion="handlePlayMotion"
+            @set-expression="handleSetExpression"
+          />
+        </div>
+      </SheetContent>
+    </Sheet>
   </div>
 </template>

@@ -255,7 +255,7 @@ export const getCacheUsage = async (): Promise<Array<{ root: string; files: numb
 }
 
 /**
- * 保存最近一次导入的本地目录句柄，供“重新加载”时再次读取同一目录
+ * 保存最近一次导入的本地目录句柄，供“重载”时再次读取同一目录
  * @param handle File System Access API 目录句柄
  */
 export const putLocalDirectoryHandle = async (handle: unknown): Promise<void> => {

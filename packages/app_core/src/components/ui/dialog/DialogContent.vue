@@ -18,19 +18,32 @@ defineOptions({
   inheritAttrs: false,
 })
 
-const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes['class'], showCloseButton?: boolean }>(), {
-  showCloseButton: false,
-})
+const props = withDefaults(
+  defineProps<
+    DialogContentProps & {
+      class?: HTMLAttributes['class']
+      showCloseButton?: boolean
+      /** 遮罩层是否对背后页面做背景模糊 */
+      overlayBlur?: boolean
+      /** 遮罩层额外样式（如 bg-transparent 实现透明遮罩） */
+      overlayClass?: string
+    }
+  >(),
+  {
+    showCloseButton: false,
+    overlayBlur: true,
+  },
+)
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, 'class', 'showCloseButton')
+const delegatedProps = reactiveOmit(props, 'class', 'showCloseButton', 'overlayBlur', 'overlayClass')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay :blur="overlayBlur" :class="overlayClass" />
     <DialogContent
       data-slot="dialog-content"
       v-bind="{ ...$attrs, ...forwarded }"

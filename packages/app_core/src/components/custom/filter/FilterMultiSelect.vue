@@ -27,6 +27,11 @@ const props = defineProps({
     type: String,
     default: "没有匹配项",
   },
+  /** 标签名与选择框同行排列，标签固定宽度保证各项对齐 */
+  inline: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const selected = defineModel<SelectOptionType[]>({ default: () => [] })
@@ -39,9 +44,9 @@ const selectedText = computed(() => (selected.value.length ? selected.value.map(
 </script>
 
 <template>
-  <div>
-    <Label class="mb-2 text-sm">{{ label }}({{ options.length }})</Label>
-    <Combobox v-model="selected" multiple by="label">
+  <div :class="inline ? 'flex min-w-0 items-center gap-2' : ''">
+    <Label :class="inline ? 'w-20 shrink-0 text-sm' : 'mb-2 text-sm'">{{ label }}({{ options.length }})</Label>
+    <Combobox v-model="selected" multiple by="label" :class="inline ? 'min-w-0 flex-1' : ''">
       <ComboboxAnchor as-child>
         <ComboboxTrigger as-child>
           <Button variant="outline" class="w-full justify-between font-normal">

@@ -18,6 +18,12 @@ interface SheetContentProps extends DialogContentProps {
   class?: HTMLAttributes['class']
   side?: 'top' | 'right' | 'bottom' | 'left'
   showCloseButton?: boolean
+  /** 遮罩层是否对背后页面做背景模糊 */
+  overlayBlur?: boolean
+  /** 是否渲染遮罩层（false 时背后页面不受任何遮罩影响） */
+  overlay?: boolean
+  /** 遮罩层额外样式（如 bg-transparent 实现透明遮罩） */
+  overlayClass?: string
 }
 
 defineOptions({
@@ -27,17 +33,19 @@ defineOptions({
 const props = withDefaults(defineProps<SheetContentProps>(), {
   side: 'right',
   showCloseButton: false,
+  overlayBlur: true,
+  overlay: true,
 })
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, 'class', 'side', 'showCloseButton')
+const delegatedProps = reactiveOmit(props, 'class', 'side', 'showCloseButton', 'overlayBlur', 'overlay', 'overlayClass')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
   <DialogPortal>
-    <SheetOverlay />
+    <SheetOverlay v-if="overlay" :blur="overlayBlur" :class="overlayClass" />
     <DialogContent
       data-slot="sheet-content"
       :data-side="side"

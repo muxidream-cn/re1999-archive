@@ -4,7 +4,6 @@ import { toast } from "vue-sonner"
 
 import { useUpdater } from "@app/core/adapters/updater/useUpdater"
 import useSettings from "@app/core/hooks/useSettings"
-import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Separator } from "@shadcn/ui/separator"
 import { Switch } from "@shadcn/ui/switch"
@@ -45,8 +44,8 @@ const checkUpdate = async () => {
 <template>
   <div class="flex flex-col gap-4">
     <div class="flex items-center justify-between gap-6 py-2">
-      <div class="flex flex-col gap-1">
-        <span class="text-sm">启动时检查更新</span>
+      <div class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+        <span class="w-40 shrink-0 text-sm sm:w-56">启动时检查更新</span>
       </div>
       <Switch v-model="autoCheck" />
     </div>
@@ -54,8 +53,8 @@ const checkUpdate = async () => {
     <Separator />
 
     <div class="flex items-center justify-between gap-6 py-2">
-      <div class="flex flex-col gap-1">
-        <span class="text-sm">当前版本（V{{ currentVersion }}）</span>
+      <div class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+        <span class="w-40 shrink-0 text-sm sm:w-56">当前版本（V{{ currentVersion }}）</span>
       </div>
       <Button variant="outline" size="sm" :disabled="checking" @click="checkUpdate">
         <Loader v-if="checking" class="h-4 w-4 animate-spin" />

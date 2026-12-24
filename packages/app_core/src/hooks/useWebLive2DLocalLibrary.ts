@@ -119,7 +119,7 @@ export default function useWebLive2DLocalLibrary(options: UseWebLive2DLocalLibra
     if (importing.value || reloading.value) return false
     const reloader = adapter.reimportLocalDirectory
     if (!reloader) {
-      const message = "当前平台不支持重新加载本地目录"
+      const message = "当前平台不支持重载本地目录"
       toast.error(message)
       return false
     }
@@ -135,13 +135,13 @@ export default function useWebLive2DLocalLibrary(options: UseWebLive2DLocalLibra
       const found = await adapter.listModels(root).catch(() => [] as string[])
       models.value = found
       await refreshUsage()
-      toast.success(found.length ? `已重新加载本地模型，共 ${found.length} 个模型` : "已重新加载本地目录")
+      toast.success(found.length ? `已重载本地模型，共 ${found.length} 个模型` : "已重载本地目录")
       return true
     } catch (error) {
-      const message = messageOf(error, "重新加载本地模型失败")
+      const message = messageOf(error, "重载本地模型失败")
       actionError.value = message
       toast.error(message)
-      console.error("重新加载浏览器本地 Live2D 目录失败:", error)
+      console.error("重载浏览器本地 Live2D 目录失败:", error)
       return false
     } finally {
       reloading.value = false

@@ -48,9 +48,11 @@ export const recognitionCopy = {
   /** 推理配置弹窗说明 */
   runtimeConfigDescription: "调整本机推理参数；仅影响线程数、候选数与阈值口径，不会改变已下载的模型与向量数据，保存后下次识别生效。",
   /** 共用配置开关标签 */
-  runtimeConfigSharedLabel: "所有版本共用同一份配置",
+  runtimeConfigSharedLabel: "共用配置",
   /** 共用配置开关说明 */
-  runtimeConfigSharedHint: "开启时所有模型版本使用同一套参数；关闭后可为每个版本单独保存。",
+  runtimeConfigSharedOnHint: "当前所有模型版本使用同一套参数。",
+  /** 共用配置开关说明 */
+  runtimeConfigSharedOffHint: "当前可为每个版本单独保存推理参数。",
   /** 共用配置开启提示 */
   runtimeConfigSharedOn: "已开启所有版本共用同一份配置",
   /** 共用配置关闭提示 */

@@ -12,10 +12,11 @@ import {
   type RecognitionVersionList,
 } from "@app/core/adapters/recognition"
 import { openUrl } from "@app/core/adapters/utils"
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
 import { Progress } from "@shadcn/ui/progress"
 
 /** 固定工具仓的 GitHub Releases 页面 */
@@ -23,6 +24,7 @@ const GITHUB_RELEASES_URL = "https://github.com/muxidream-cn/re1999-character-to
 
 const open = defineModel<boolean>("open", { default: false })
 const emit = defineEmits<{ changed: [] }>()
+const { isMobile } = useDevice()
 
 const adapter = getRecognitionAdapter()
 const capabilities = resolveRecognitionCapabilities(adapter)
@@ -384,35 +386,46 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent
-      class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 backdrop-blur-2xl sm:max-w-[620px]"
-      @pointer-down-outside.prevent
-    >
+  <ResponsiveDialog
+    v-model:open="open"
+    title="本地推理模型版本管理"
+    description="向量文件来自 muxidream-cn/re1999-character-toolkit"
+    dialog-class="border-border/60 bg-card/95 backdrop-blur-2xl sm:max-w-[620px]"
+    footer-class="border-border/60 bg-card/80 flex-wrap border-t px-5 py-3"
+    hide-mobile-footer
+  >
+    <template #header>
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="bg-primary/15 text-primary ring-primary/25 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
             <ScanFace class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
-            <DialogHeader class="gap-1">
-              <DialogTitle class="text-base font-semibold tracking-tight">模型版本管理</DialogTitle>
-              <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
-                向量文件来自 muxidream-cn/re1999-character-toolkit
-              </DialogDescription>
-            </DialogHeader>
+            <div class="flex flex-col gap-1">
+              <div class="text-base font-semibold tracking-tight">本地推理模型版本管理</div>
+              <p class="text-muted-foreground text-xs leading-relaxed">向量文件来自 muxidream-cn/re1999-character-toolkit</p>
+            </div>
           </div>
         </div>
       </div>
+    </template>
 
-      <div class="flex max-h-[64vh] flex-col gap-4 overflow-y-auto px-5 py-4">
+    <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-5 py-4">
+      <div class="flex flex-col gap-4">
         <template v-if="capabilities.supported">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-muted-foreground text-left text-xs">{{ summaryText }}</p>
+          <div class="border-border/60 bg-muted/20 rounded-xl border p-3 text-left">
+            <p class="text-muted-foreground text-xs leading-relaxed">{{ summaryText }}</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" :disabled="loading || refreshing || busy" @click="checkForUpdates">
               <Loader v-if="refreshing || loading" class="size-3.5 animate-spin" />
               <RefreshCcw v-else class="size-3.5" />
               {{ refreshing ? "检查更新中..." : "检查更新" }}
+            </Button>
+            <Button size="sm" @click="openGithub">
+              <ExternalLink class="size-3.5" />
+              打开 GitHub
             </Button>
           </div>
 
@@ -506,7 +519,7 @@ onBeforeUnmount(() => {
                 <div class="min-w-0 flex-1 text-left">
                   <div class="flex flex-wrap items-center gap-2">
                     <p class="font-mono text-xs font-medium">v{{ item.version }}</p>
-                    <Badge v-if="item.latest" variant="secondary" class="h-5 px-1.5 text-[10px]">最新</Badge>
+                    <Badge v-if="item.latest" variant="default" class="h-5 px-1.5 text-[10px]">最新</Badge>
                     <Badge v-if="item.active" variant="default" class="h-5 gap-1 px-1.5 text-[10px]">
                       <Check class="size-3" />
                       当前使用
@@ -518,11 +531,11 @@ onBeforeUnmount(() => {
                     <Badge v-if="item.prerelease" variant="outline" class="h-5 px-1.5 text-[10px]">预发布</Badge>
                   </div>
                   <div class="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                    <span>{{ formatPublishedAt(item.publishedAt) }}</span>
                     <template v-if="item.installed">
                       <span class="tabular-nums">头部检测模型 {{ formatBytes(item.headModelBytes) }}</span>
                       <span class="tabular-nums">CCIP 模型 {{ formatBytes(item.ccipModelBytes) }}</span>
                       <span class="tabular-nums">向量 {{ formatBytes(item.vectorBytes) }}</span>
+                      <span>{{ formatPublishedAt(item.publishedAt) }}</span>
                       <span v-if="item.modelShared" class="text-primary">识别模型已与其他版本共享</span>
                     </template>
                     <span v-else-if="item.sizeBytes" class="tabular-nums">发布资产约 {{ formatBytes(item.sizeBytes) }}</span>
@@ -626,14 +639,6 @@ onBeforeUnmount(() => {
           <AlertDescription>角色识别模型版本管理仅在支持本地推理的应用端可用。</AlertDescription>
         </Alert>
       </div>
-
-      <DialogFooter class="border-border/60 bg-card/80 flex-wrap border-t px-5 py-3">
-        <Button variant="outline" size="sm" @click="open = false">返回</Button>
-        <Button size="sm" @click="openGithub">
-          <ExternalLink class="size-3.5" />
-          打开 GitHub
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    </div>
+  </ResponsiveDialog>
 </template>

@@ -17,24 +17,23 @@ import { toast } from "vue-sonner"
 
 import {
   getLive2DAdapter,
-  type Live2DCacheUsage,
   type Live2DRemoteDownloadProgress,
   type Live2DSource,
   type Live2DSourceRef,
   type RemoteLive2DModelInfo,
 } from "@app/core/adapters/live2d"
 import { openUrl } from "@app/core/adapters/utils"
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
 import useGithubListingCache from "@app/core/hooks/useGithubListingCache"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
 import { clearGithubListingCache } from "@app/core/utils/githubListingCache"
-import { WEB_LOCAL_LIVE2D_ROOT, formatCacheTime, formatStorageBytes } from "@app/core/utils/live2dCache"
+import { formatCacheTime } from "@app/core/utils/live2dCache"
 import { buildLive2DModelsCacheKey, isRemoteLive2DModelInfoList, normalizeRemoteLive2DModels } from "@app/core/utils/live2dRemoteListing"
 import { buildGithubSourceRoot, type Live2DSourceChange } from "@app/core/utils/live2dSource"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
 import { Input } from "@shadcn/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
 
@@ -56,16 +55,11 @@ const actionError = ref("")
 const listError = ref("")
 const downloadedModels = ref<readonly string[]>([])
 const loadingDownloaded = ref(false)
-const cacheUsage = ref<readonly Live2DCacheUsage[]>([])
-const loadingUsage = ref(false)
 const downloadingModel = ref("")
 const downloadProgress = ref<Live2DRemoteDownloadProgress | null>(null)
 const deletingModel = ref("")
-const clearing = ref(false)
-const clearConfirm = ref(false)
 
 let downloadedSeed = 0
-let usageSeed = 0
 
 const currentSource = computed<Live2DSource | null>(() => sourceStore.selectedSource)
 const sourceRoot = computed(() => (currentSource.value ? buildGithubSourceRoot(currentSource.value) : ""))
@@ -142,28 +136,8 @@ const loadDownloadedModels = async () => {
   }
 }
 
-const loadCacheUsage = async () => {
-  const reader = adapter.getResourceCacheUsage
-  if (!reader) {
-    cacheUsage.value = []
-    return
-  }
-  const seed = ++usageSeed
-  loadingUsage.value = true
-  try {
-    const result = await reader()
-    if (seed !== usageSeed) return
-    cacheUsage.value = result
-  } catch (error) {
-    if (seed !== usageSeed) return
-    console.error("统计模型源缓存占用失败:", error)
-  } finally {
-    if (seed === usageSeed) loadingUsage.value = false
-  }
-}
-
 const refreshLocalState = async () => {
-  await Promise.all([loadDownloadedModels(), loadCacheUsage()])
+  await loadDownloadedModels()
 }
 
 const {
@@ -174,7 +148,6 @@ const {
   stale: listingStale,
   fromCache: listingFromCache,
   refresh: refreshRemoteList,
-  reloadCache: reloadRemoteListingCache,
 } = useGithubListingCache<RemoteLive2DModelInfo[]>({
   cacheKey: () => {
     const source = currentSource.value
@@ -219,11 +192,6 @@ const filteredRows = computed(() => {
   if (!keyword) return modelRows.value
   return modelRows.value.filter((row) => row.name.toLowerCase().includes(keyword))
 })
-
-const currentUsage = computed<Live2DCacheUsage | null>(() => cacheUsage.value.find((entry) => entry.root === sourceRoot.value) ?? null)
-const totalRemoteBytes = computed(() =>
-  cacheUsage.value.filter((entry) => entry.root !== WEB_LOCAL_LIVE2D_ROOT).reduce((sum, entry) => sum + entry.bytes, 0)
-)
 
 const downloadStatusText = computed(() => {
   if (!downloadingModel.value) return ""
@@ -290,33 +258,9 @@ const handleDelete = async (row: ModelRow) => {
   }
 }
 
-const handleClearCache = async () => {
-  const source = currentSource.value
-  if (!source || clearing.value) return
-  clearing.value = true
-  actionError.value = ""
-  try {
-    await adapter.clearSourceCache?.(source)
-    clearGithubListingCache(buildLive2DModelsCacheKey(source))
-    clearConfirm.value = false
-    reloadRemoteListingCache()
-    await refreshLocalState()
-    emit("models-changed", { action: "clear" })
-    toast.success(`已清除模型源缓存 ${source.owner}/${source.repo}`)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "清除模型源缓存失败"
-    actionError.value = message
-    toast.error(message)
-    console.error("清除模型源缓存失败:", error)
-  } finally {
-    clearing.value = false
-  }
-}
-
 const resetInteractionState = () => {
   actionError.value = ""
   listError.value = ""
-  clearConfirm.value = false
   searchQuery.value = ""
 }
 
@@ -357,28 +301,32 @@ watch(
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent
-      class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 shadow-[0_28px_90px_-36px_rgba(99,102,241,0.75)] backdrop-blur-2xl sm:max-w-[660px]"
-      @pointer-down-outside.prevent
-    >
+  <ResponsiveDialog
+    v-model:open="open"
+    title="管理 GitHub 的 Live2D 模型"
+    description="默认只显示已缓存内容，点击刷新才请求仓库角色列表（缓存 1 个月）。"
+    dialog-class="border-border/60 bg-card/95 backdrop-blur-2xl sm:max-w-[660px]"
+    footer-class="border-border/60 bg-card/80 border-t px-5 py-3"
+    hide-mobile-footer
+  >
+    <template #header>
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="bg-primary/15 text-primary ring-primary/25 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
             <Globe class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
-            <DialogHeader class="gap-1">
-              <DialogTitle class="text-base font-semibold tracking-tight">管理 GitHub 的 Live2D 模型</DialogTitle>
-              <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
-                默认只显示已缓存内容，点击刷新才请求仓库角色列表（缓存 1 天）。
-              </DialogDescription>
-            </DialogHeader>
+            <div class="flex flex-col gap-1">
+              <div class="text-base font-semibold tracking-tight">管理 GitHub 的 Live2D 模型</div>
+              <p class="text-muted-foreground text-xs leading-relaxed">默认只显示已缓存内容，点击刷新才请求仓库角色列表（缓存 1 个月）。</p>
+            </div>
           </div>
         </div>
       </div>
+    </template>
 
-      <div class="flex max-h-[64vh] flex-col gap-3 overflow-y-auto px-5 py-4">
+    <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-5 py-4">
+      <div class="flex flex-col gap-3">
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
@@ -398,7 +346,7 @@ watch(
               </Button>
               <Button variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" @click="sourceManagerOpen = true">
                 <Settings2 class="size-3.5" />
-                GitHub 源
+                配置
               </Button>
             </div>
           </div>
@@ -443,76 +391,28 @@ watch(
             variant="outline"
             size="sm"
             :disabled="!currentSource || refreshingRemote"
-            title="重新请求 GitHub 仓库角色列表并更新 1 天缓存"
+            title="重新请求 GitHub 仓库角色列表并更新 1 个月缓存"
             @click="refreshRemote"
           >
             <RefreshCcw class="size-3.5" :class="{ 'animate-spin': refreshingRemote }" />
-            {{ refreshingRemote ? "刷新中..." : "刷新列表" }}
+            {{ refreshingRemote ? "刷新中..." : "刷新" }}
           </Button>
         </div>
 
         <div class="text-muted-foreground flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
           <span class="flex items-center gap-2">
-            <span>已下载 {{ downloadedModels.length }} 个 · 远程列表 {{ remoteModels.length }} 个</span>
+            <span>已下载 {{ downloadedModels.length }} / {{ remoteModels.length }}</span>
             <span v-if="searchQuery.trim()">匹配 {{ filteredRows.length }} 个</span>
           </span>
           <span v-if="listingFetchedAt" class="flex items-center gap-1">
-            <span>远程列表缓存于 {{ formatCacheTime(listingFetchedAt) }}</span>
+            <span>列表缓存于 {{ formatCacheTime(listingFetchedAt) }}</span>
             <Badge v-if="listingStale" variant="outline" class="h-4 px-1 text-[9px]">已过期，可刷新</Badge>
             <Badge v-else-if="listingFromCache" variant="secondary" class="h-4 px-1 text-[9px]">缓存</Badge>
           </span>
-          <span v-else-if="currentSource">远程列表未缓存，点击「刷新列表」获取</span>
+          <span v-else-if="currentSource">列表未缓存，点击「刷新」获取</span>
         </div>
 
-        <div class="border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5">
-          <div class="min-w-0 flex-1">
-            <p class="text-muted-foreground text-[11px]">缓存占用（当前模型源 / 全部远程源）</p>
-            <p class="font-mono text-xs">
-              {{ formatStorageBytes(currentUsage?.bytes ?? 0) }} · {{ currentUsage?.files ?? 0 }} 个文件
-              <span class="text-muted-foreground"> / 共 {{ formatStorageBytes(totalRemoteBytes) }}</span>
-            </p>
-            <p v-if="downloadStatusText" class="text-primary mt-1 text-[11px]">{{ downloadStatusText }}</p>
-          </div>
-          <div class="flex shrink-0 items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="重新统计缓存占用"
-              aria-label="重新统计缓存占用"
-              :disabled="loadingUsage"
-              @click="loadCacheUsage"
-            >
-              <RefreshCcw class="size-3.5" :class="{ 'animate-spin': loadingUsage }" />
-            </Button>
-            <template v-if="!clearConfirm">
-              <Button
-                variant="outline"
-                size="sm"
-                class="text-destructive hover:text-destructive"
-                :disabled="!currentSource || clearing || Boolean(downloadingModel)"
-                title="清除当前模型源的本地模型缓存与远程列表缓存"
-                @click="clearConfirm = true"
-              >
-                <Trash2 class="size-3.5" />
-                清除缓存
-              </Button>
-            </template>
-            <template v-else>
-              <Button
-                variant="destructive"
-                size="sm"
-                class="bg-destructive hover:bg-destructive/90 text-white"
-                :disabled="clearing"
-                @click="handleClearCache"
-              >
-                <Loader v-if="clearing" class="size-3.5 animate-spin" />
-                <Trash2 v-else class="size-3.5" />
-                {{ clearing ? "清除中..." : "确认清除" }}
-              </Button>
-              <Button variant="ghost" size="sm" :disabled="clearing" @click="clearConfirm = false">取消</Button>
-            </template>
-          </div>
-        </div>
+        <p v-if="downloadStatusText" class="text-primary text-[11px]">{{ downloadStatusText }}</p>
 
         <Alert v-if="actionError" variant="destructive" class="bg-destructive/5">
           <CircleAlert />
@@ -533,7 +433,7 @@ watch(
             <p class="break-words">{{ remoteListError }}</p>
             <Button variant="outline" size="sm" class="w-fit" :disabled="refreshingRemote" @click="refreshRemote">
               <RefreshCcw class="size-3.5" />
-              重新加载
+              重载
             </Button>
           </AlertDescription>
         </Alert>
@@ -545,7 +445,7 @@ watch(
             <p class="break-words">{{ remoteListError }}</p>
             <Button variant="outline" size="sm" class="w-fit" :disabled="refreshingRemote" @click="refreshRemote">
               <RefreshCcw class="size-3.5" />
-              重新加载
+              重载
             </Button>
           </AlertDescription>
         </Alert>
@@ -642,29 +542,23 @@ watch(
           <FolderOpen class="text-muted-foreground size-6" />
           <template v-if="!listingFetchedAt">
             <p class="text-sm font-medium">尚未缓存远程角色列表</p>
-            <p class="text-muted-foreground text-xs leading-relaxed">
-              默认不请求 GitHub；点击「刷新列表」获取当前模型源的角色目录（结果缓存 1 天）。
-            </p>
+            <p class="text-muted-foreground text-xs leading-relaxed">默认不请求 GitHub；点击「刷新」获取当前模型源的角色目录（结果缓存 1 天）。</p>
             <Button variant="outline" size="sm" :disabled="!currentSource || refreshingRemote" @click="refreshRemote">
               <RefreshCcw class="size-3.5" :class="{ 'animate-spin': refreshingRemote }" />
-              刷新列表
+              刷新
             </Button>
           </template>
           <template v-else>
             <p class="text-sm font-medium">当前模型源没有可下载或已下载的模型</p>
             <Button variant="outline" size="sm" :disabled="!currentSource || refreshingRemote" @click="refreshRemote">
               <RefreshCcw class="size-3.5" :class="{ 'animate-spin': refreshingRemote }" />
-              重新加载
+              重载
             </Button>
           </template>
         </div>
       </div>
-
-      <DialogFooter class="border-border/60 bg-card/80 border-t px-5 py-3">
-        <Button variant="outline" size="sm" @click="open = false">关闭</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    </div>
+  </ResponsiveDialog>
 
   <Live2DSourceManagerDialog v-model:open="sourceManagerOpen" @change="handleSourceChange" />
 </template>

@@ -1,6 +1,6 @@
 # 右键菜单
 
-Windows 上 Tauri 使用 WebView2，默认会在右键时弹出原生上下文菜单（重新加载 / 另存为 / 打印 / 检查）。本项目在原生层关闭该菜单，并在前端用 shadcn-vue 的 ContextMenu 渲染自己的菜单。
+Windows 上 Tauri 使用 WebView2，默认会在右键时弹出原生上下文菜单（重载 / 另存为 / 打印 / 检查）。本项目在原生层关闭该菜单，并在前端用 shadcn-vue 的 ContextMenu 渲染自己的菜单。
 
 ## 原生层（Windows）
 
@@ -99,7 +99,7 @@ Tauri 没有提供关闭原生菜单的配置项，只能调用 WebView2 的 COM
 1. `cargo check --manifest-path packages/app_tauri/Cargo.toml`
 2. `pnpm -F app_windows check:type`、`pnpm -F @app/core check`
 3. 运行 `pnpm -F app_tauri tauri dev`：
-   - 任意位置右键只出现自定义菜单，不再出现“重新加载 / 另存为 / 打印 / 检查”；
+   - 任意位置右键只出现自定义菜单，不再出现“重载 / 另存为 / 打印 / 检查”；
    - 图片卡片右键出现图片组，`图片另存为` 能拉起保存框；
    - 输入框右键可粘贴，`v-model` 同步；
    - `data-context-menu="none"` 的区域不弹菜单。

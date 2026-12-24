@@ -18,7 +18,7 @@ const emit = defineEmits<{
       <div class="min-w-0 flex-1">
         <p class="text-sm font-medium">浏览器模型来源</p>
         <p class="text-muted-foreground text-xs leading-relaxed">
-          「管理源」添加并选择 GitHub 模型源，刷新远程列表后按需下载到浏览器本地存储；「管理本地」导入本地文件夹、删除模型并查看本地库占用。
+          「管理源」添加并选择 GitHub 模型源，刷新列表后按需下载到浏览器本地存储；「管理本地」导入本地文件夹、删除模型并查看本地库占用。
         </p>
       </div>
     </div>
@@ -32,7 +32,7 @@ const emit = defineEmits<{
         <FolderOpen class="size-3.5" />
         管理本地
       </Button>
-      <span class="text-muted-foreground text-[11px]">默认不请求 GitHub；远程角色列表缓存 1 天，点击刷新才更新</span>
+      <span class="text-muted-foreground text-[11px]">默认不请求 GitHub；远程角色列表缓存，点击刷新才更新</span>
     </div>
   </div>
 </template>

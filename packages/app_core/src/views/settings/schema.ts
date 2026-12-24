@@ -1,6 +1,7 @@
 import { setAppCloseAsk, setAppCloseBehavior, setLive2DResourceRoot } from "@app/core/adapters/appWindow"
 import { setRecognitionResourceRoot } from "@app/core/adapters/recognition"
 import { ThemeMode } from "@app/core/types/system"
+import { DEFAULT_QUICK_ACTIONS_VALUE, normalizeQuickActionsValue } from "@app/core/utils/quickActions"
 import { DEFAULT_CONTAINER_COLOR, MIN_COMPONENT_OPACITY, applyComponentOpacity, applyContainerColor } from "@app/core/utils/theme"
 
 /** 存储位置：local 为长期（localStorage），session 为临时（sessionStorage，会话结束即失效） */
@@ -55,12 +56,6 @@ const THEME_OPTIONS = [
 const LANGUAGE_OPTIONS = [
   { label: "简体中文", value: "zh-CN" },
   { label: "English", value: "en-US" },
-] as const
-
-const SIMPLE_MENU_OPTIONS = [
-  { label: "全部显示", value: "1" },
-  { label: "2", value: "2" },
-  { label: "3", value: "3" },
 ] as const
 
 const CLOSE_BEHAVIOR_OPTIONS = [
@@ -145,7 +140,7 @@ export const SETTINGS = {
   },
   "general.backgroundImage": {
     label: "背景图",
-    description: "空值(null)表示从未设置，浅色模式下会随机取一张；空字符串表示用户主动清除；字符串为已设置的图片地址",
+    description: "空值(null)表示从未设置，日间模式下会随机取一张；空字符串表示用户主动清除；字符串为已设置的图片地址",
     valueType: "string|null",
     default: null,
     storage: "local",
@@ -153,7 +148,7 @@ export const SETTINGS = {
   },
   "general.componentOpacity": {
     label: "组件透明度",
-    description: "浅色模式下调整卡片、侧边栏与弹层的背景不透明度",
+    description: "日间模式下调整卡片、侧边栏与弹层的背景不透明度",
     valueType: "number",
     default: 1,
     bounds: { min: MIN_COMPONENT_OPACITY, max: 1, step: 0.01 },
@@ -168,7 +163,7 @@ export const SETTINGS = {
   },
   "general.containerColor": {
     label: "容器颜色",
-    description: "浅色模式下卡片、侧边栏与弹层的背景色，与组件透明度组合生效",
+    description: "日间模式下卡片、侧边栏与弹层的背景色，与组件透明度组合生效",
     valueType: "string",
     default: DEFAULT_CONTAINER_COLOR,
     storage: "local",
@@ -186,14 +181,14 @@ export const SETTINGS = {
     storage: "local",
     apply: "reload",
   },
-  "general.simpleMenu": {
+  "general.quickActions": {
     label: "便捷功能",
-    description: "控制右上角便捷菜单显隐，暂未适配",
+    description: "右上角快捷按钮的启用列表与顺序",
     valueType: "string",
-    default: "1",
-    options: SIMPLE_MENU_OPTIONS,
+    default: DEFAULT_QUICK_ACTIONS_VALUE,
     storage: "local",
-    apply: "reload",
+    apply: "live",
+    normalize: (value: string) => normalizeQuickActionsValue(value),
   },
   "account.nickname": {
     label: "昵称",

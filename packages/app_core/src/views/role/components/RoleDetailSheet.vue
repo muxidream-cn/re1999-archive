@@ -3,6 +3,7 @@ import { BookOpen, Loader2, Pencil, Trash2, TriangleAlert } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { RoleManageItem, RoleUpdateRequest } from "@app/core/apis/role/type"
+import MobileDrawer from "@app/core/components/custom/drawer/MobileDrawer.vue"
 import useDevice from "@app/core/hooks/useDevice"
 import {
   composeRoleTags,
@@ -138,14 +139,15 @@ const cancelEdit = () => {
   mode.value = "view"
 }
 
-/** 统一关闭入口：底部关闭、点击遮罩、ESC 都走这里 */
-const requestClose = () => {
+/** 统一关闭入口：返回、关闭按钮、ESC 和右滑都走这里；返回是否允许立即关闭 */
+const requestClose = (): boolean => {
   if (isDirty.value) {
     pendingAction.value = "close"
     discardOpen.value = true
-    return
+    return false
   }
   open.value = false
+  return true
 }
 
 /** 继续编辑(放弃确认弹窗) */
@@ -249,7 +251,98 @@ watch(
 </script>
 
 <template>
-  <Sheet v-model:open="open">
+  <!-- 移动端：全屏右入抽屉，顶部只保留返回和角色名，Wiki 入口移入正文 -->
+  <MobileDrawer v-if="isMobile" v-model:open="open" :title="role?.name ?? '角色详情'" :before-close="requestClose">
+    <div class="p-4">
+      <p v-if="role" class="text-muted-foreground mb-3 font-mono text-xs">ID #{{ role.id }}</p>
+
+      <RoleFormFields
+        v-if="isEdit"
+        id-prefix="detail-role"
+        :form="draft"
+        :errors="errors"
+        :is-edit="true"
+        :status-meta="statusMeta"
+        :camp-options="campOptions"
+        :race-options="raceOptions"
+      />
+
+      <template v-else-if="role">
+        <dl class="space-y-3 text-sm">
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">名称</dt>
+            <dd class="min-w-0 flex-1 font-medium break-words">{{ role.name }}</dd>
+          </div>
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">阵营</dt>
+            <dd class="min-w-0 flex-1 break-words">{{ role.camp }}</dd>
+          </div>
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">种族</dt>
+            <dd class="min-w-0 flex-1 break-words">{{ role.race }}</dd>
+          </div>
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">状态</dt>
+            <dd class="min-w-0 flex-1">
+              <Badge v-if="statusMeta" variant="outline" :class="statusMeta.badgeClass">{{ statusMeta.label }}</Badge>
+              <span v-if="statusMeta" class="text-muted-foreground ml-2 text-xs">{{ statusMeta.description }}</span>
+            </dd>
+          </div>
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">标签</dt>
+            <dd class="min-w-0 flex-1">
+              <div v-if="roleTags.length" class="flex flex-wrap gap-1">
+                <Badge v-for="tag in roleTags" :key="tag" variant="secondary" class="font-normal">{{ tag }}</Badge>
+              </div>
+              <span v-else class="text-muted-foreground">-</span>
+            </dd>
+          </div>
+        </dl>
+
+        <Separator class="my-4" />
+
+        <dl class="space-y-3 text-sm">
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">创建时间</dt>
+            <dd class="min-w-0 flex-1"><RoleTime :value="role.created_time" :format="timeFormat" /></dd>
+          </div>
+          <div class="flex gap-3">
+            <dt class="text-muted-foreground w-16 shrink-0 text-xs leading-5">更新时间</dt>
+            <dd class="min-w-0 flex-1"><RoleTime :value="role.updated_time" :format="timeFormat" /></dd>
+          </div>
+        </dl>
+
+        <Button variant="outline" size="sm" class="mt-4 w-full" :disabled="!role" title="在浏览器中打开灰机 wiki 词条" @click="openWiki">
+          <BookOpen />
+          灰机wiki
+        </Button>
+      </template>
+    </div>
+
+    <template #footer>
+      <div class="flex shrink-0 items-center justify-end gap-2 border-t p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <template v-if="isEdit">
+          <Button variant="outline" :disabled="isSubmitting" @click="cancelEdit">取消</Button>
+          <Button :disabled="isSubmitting" @click="handleSave">
+            <Loader2 v-if="isSubmitting" class="animate-spin" />
+            {{ isSubmitting ? "保存中..." : "保存" }}
+          </Button>
+        </template>
+        <template v-else>
+          <Button variant="outline" :disabled="!statusMeta?.canEdit" :title="statusMeta?.description" @click="startEditFromDetail">
+            <Pencil />
+            编辑
+          </Button>
+          <Button variant="destructive" :disabled="!statusMeta?.canDelete || isSubmitting" :title="statusMeta?.description" @click="requestDelete">
+            <Trash2 />
+            删除
+          </Button>
+        </template>
+      </div>
+    </template>
+  </MobileDrawer>
+
+  <Sheet v-else v-model:open="open">
     <SheetContent
       side="right"
       class="gap-0 p-0"
@@ -364,25 +457,25 @@ watch(
         </template>
       </SheetFooter>
     </SheetContent>
-
-    <!-- 未保存变更的二次确认 -->
-    <Dialog v-model:open="discardOpen">
-      <DialogContent class="sm:max-w-sm" @pointer-down-outside.prevent>
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2">
-            <TriangleAlert class="text-destructive size-4" />
-            放弃未保存的修改？
-          </DialogTitle>
-          <DialogDescription>关闭后本次编辑的内容不会保存，且无法恢复。</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" @click="keepEditing">继续编辑</Button>
-          <Button variant="destructive" @click="confirmDiscard">放弃修改</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- 打开灰机 WIKI 的二次确认(与列表行内入口共用) -->
-    <RoleWikiDialog v-model:open="wikiOpen" :role="role" />
   </Sheet>
+
+  <!-- 未保存变更的二次确认 -->
+  <Dialog v-model:open="discardOpen">
+    <DialogContent class="sm:max-w-sm" @pointer-down-outside.prevent>
+      <DialogHeader>
+        <DialogTitle class="flex items-center gap-2">
+          <TriangleAlert class="text-destructive size-4" />
+          放弃未保存的修改？
+        </DialogTitle>
+        <DialogDescription>关闭后本次编辑的内容不会保存，且无法恢复。</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button variant="outline" @click="keepEditing">继续编辑</Button>
+        <Button variant="destructive" @click="confirmDiscard">放弃修改</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+
+  <!-- 打开灰机 WIKI 的二次确认(与列表行内入口共用) -->
+  <RoleWikiDialog v-model:open="wikiOpen" :role="role" />
 </template>

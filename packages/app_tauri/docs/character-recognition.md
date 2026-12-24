@@ -126,7 +126,7 @@ recognition-model-pack/
 
   放置说明：
   - 所有文件必须与清单声明的文件名、目录层级、字节数与 SHA256 完全一致；不能多出或缺少模型文件（`validate_manifest` 只认上述 4 个固定文件路径 + `manifest.json`）。
-  - 放入 `<版本号>/` 后，设置页「角色识别 → 管理模型」（或重新打开弹窗/刷新列表）会把该目录合并显示为「本地已安装」；切换时先完整校验大小与 SHA256，全部通过才离线切换，校验失败会清理该目录并改为在线下载。
+  - 放入 `<版本号>/` 后，设置页「角色识别 → 管理模型」（或重新打开弹窗/刷新）会把该目录合并显示为「本地已安装」；切换时先完整校验大小与 SHA256，全部通过才离线切换，校验失败会清理该目录并改为在线下载。
   - 放入 `current/` 后状态查询只检查文件是否存在且大小一致；若引擎已加载旧模型，修改文件后可切换一次版本或重新打开应用触发引擎缓存失效。
 - 资源目录内旧版 `models/<version>/` 与 `active.json` 不再读取，也不自动迁移；升级后需重新下载，或按上面的放置结构把模型文件复制到 `current/` 或 `<版本号>/`。
 
@@ -154,7 +154,7 @@ recognition-model-pack/
   4. 否则只请求一次该版本清单 `https://github.com/muxidream-cn/re1999-character-toolkit/releases/download/v{version}/manifest.json`；识别页首次下载（`install_recognition_models`）只请求一次最新清单 `releases/latest/download/manifest.json`（可用 `RE1999_RECOGNITION_MANIFEST_URL` 覆盖）。
   5. 逐文件决定来源：`.staging/{version}/{path}` 已校验则复用；否则在 `current/` 与各本地版本目录按路径查找大小与 SHA256 一致的文件，命中则优先硬链接（失败回退复制），不下载；都未命中才流式下载并边写边算 SHA256。
   6. 全部通过后把旧 `current` 改名为旧版本号目录保留，暂存目录提升为 `current`（失败回滚旧 `current`），清理 `.staging` 并清空推理引擎缓存。
-- Windows 目录替换注意：改名/替换 `current/` 前会先清空推理引擎缓存并等待进行中的识别结束（关闭 ONNX 会话持有的模型文件句柄）；目录改名对“拒绝访问/共享冲突”做短时重试；若暂存目录改名为 `current` 仍被占用拒绝（如杀毒扫描、硬链接目标被映射），会回退为逐文件复制写入 `current`（日志记录 `[recognition] 回退为逐文件复制写入 current`）；安装/切换期间拒绝重新加载旧引擎，避免再次占用 `current/`。
+- Windows 目录替换注意：改名/替换 `current/` 前会先清空推理引擎缓存并等待进行中的识别结束（关闭 ONNX 会话持有的模型文件句柄）；目录改名对“拒绝访问/共享冲突”做短时重试；若暂存目录改名为 `current` 仍被占用拒绝（如杀毒扫描、硬链接目标被映射），会回退为逐文件复制写入 `current`（日志记录 `[recognition] 回退为逐文件复制写入 current`）；安装/切换期间拒绝重载旧引擎，避免再次占用 `current/`。
 - 请求次数约束：打开版本管理弹窗最多 1 次 Releases API（TTL 内 0 次）；本地完整版本切换 0 次网络；未安装版本切换 1 次版本清单请求 + 仅变化文件下载；取消/重试复用已校验暂存文件。
 - 删除：`remove_recognition_version(version)` 支持删除任意已安装版本（含当前生效版本 `current/`；删除当前版本后会变为未安装状态，需切换到其他本地版本或重新下载），同时清理该版本在 `.staging/` 下的暂存；`remove_recognition_models` 清空 `current/`、全部版本目录与 `.staging/`（保留 `.cache`）。
 - 删除引用判断：每个已安装版本的 `modelShared` 表示其识别模型文件（`models/` 下头部检测与 CCIP 模型）是否仍被其他本地版本引用（按清单中相同路径、字节数与 SHA256 且文件存在判定），`headModelBytes` / `ccipModelBytes` / `modelBytes` / `vectorBytes` 分别统计头部检测模型、CCIP 模型、识别模型合计与向量/清单文件占用（已安装版本在版本卡片上直接展示前两者与向量占用）。弹窗中所有已安装版本（含当前使用）右侧都显示删除按钮：`modelShared=true` 时只移除该版本目录/清单与向量文件（识别模型由其他版本的硬链接保留），删除后提示“仅删除了该版本的向量文件”；`modelShared=false` 时是最后一个使用该模型的版本，需二次确认“全删（含模型）”，确认后连同识别模型数据一起删除。

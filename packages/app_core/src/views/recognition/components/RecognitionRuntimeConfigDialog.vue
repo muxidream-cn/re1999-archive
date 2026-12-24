@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, CircleAlert, Info, Loader, RotateCcw, SlidersHorizontal } from "@lucide/vue"
+import { Check, CircleAlert, Info, Loader, RotateCcw, SlidersHorizontal, TriangleAlert } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import {
@@ -8,6 +8,8 @@ import {
   type RecognitionRuntimeConfig,
   type RecognitionRuntimeConfigState,
 } from "@app/core/adapters/recognition"
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
@@ -43,6 +45,7 @@ interface Draft {
   thresholdInput: string
 }
 
+const { isMobile } = useDevice()
 const open = defineModel<boolean>("open", { default: false })
 const emit = defineEmits<{ changed: [] }>()
 
@@ -51,10 +54,11 @@ const capabilities = resolveRecognitionCapabilities(adapter)
 
 const loading = ref(false)
 const saving = ref(false)
-const sharedSaving = ref(false)
 const loadError = ref("")
 const saveError = ref("")
 const state = ref<RecognitionRuntimeConfigState | null>(null)
+/** 「所有版本共用同一份配置」草稿：随保存按钮统一提交，不单独立即生效 */
+const sharedDraft = ref(true)
 const activeTab = ref("")
 const drafts = ref<Record<string, Draft>>({})
 
@@ -74,14 +78,14 @@ const createDraft = (config: RecognitionRuntimeConfig): Draft => ({
   thresholdInput: config.threshold !== null ? String(config.threshold) : "",
 })
 
-const shared = computed(() => state.value?.shared ?? true)
+const shared = computed(() => sharedDraft.value)
 const versions = computed(() => state.value?.versions ?? [])
-const draftKey = computed(() => (shared.value ? SHARED_KEY : activeTab.value))
+const draftKey = computed(() => (sharedDraft.value ? SHARED_KEY : activeTab.value))
 const currentDraft = computed<Draft | null>(() => drafts.value[draftKey.value] ?? null)
 const currentVersion = computed(() => versions.value.find((item) => item.version === activeTab.value) ?? null)
 
 const defaultThresholdHint = computed(() => {
-  if (shared.value) return recognitionCopy.runtimeConfigSharedThresholdHint
+  if (sharedDraft.value) return recognitionCopy.runtimeConfigSharedThresholdHint
   const modelThreshold = currentVersion.value?.modelThreshold
   if (modelThreshold != null) {
     return `当前版本模型默认阈值：${formatThreshold(modelThreshold)}`
@@ -95,6 +99,7 @@ const defaultThresholdHint = computed(() => {
  */
 const applyState = (next: RecognitionRuntimeConfigState) => {
   state.value = next
+  sharedDraft.value = next.shared
   const nextDrafts: Record<string, Draft> = {
     [SHARED_KEY]: createDraft(next.sharedConfig),
   }
@@ -129,31 +134,20 @@ const loadState = async () => {
   }
 }
 
-const handleSharedChange = async (value: boolean | "indeterminate") => {
-  if (!state.value || !adapter.setRuntimeConfigShared || sharedSaving.value || saving.value) return
-  const next = value === true
-  if (next === state.value.shared) return
-  sharedSaving.value = true
+/**
+ * 切换「所有版本共用同一份配置」草稿（随保存按钮统一提交，不单独立即写入后端）
+ * @param value 开关新值
+ */
+const handleSharedChange = (value: boolean | "indeterminate") => {
+  if (saving.value) return
+  sharedDraft.value = value === true
   saveError.value = ""
-  try {
-    const updated = await adapter.setRuntimeConfigShared(next)
-    if (disposed) return
-    applyState(updated)
-    toast.success(next ? recognitionCopy.runtimeConfigSharedOn : recognitionCopy.runtimeConfigSharedOff)
-    emit("changed")
-  } catch (error) {
-    if (disposed) return
-    saveError.value = messageOf(error)
-    toast.error(messageOf(error))
-  } finally {
-    if (!disposed) sharedSaving.value = false
-  }
 }
 
 const handleTabChange = (value: string | number) => {
   const next = String(value ?? "")
   if (!next || next === activeTab.value) return
-  if (shared.value) {
+  if (sharedDraft.value) {
     toast.info(recognitionCopy.runtimeConfigSharedBlocked)
     return
   }
@@ -227,25 +221,100 @@ const buildConfig = (draft: Draft): { config?: RecognitionRuntimeConfig; error?:
   }
 }
 
+/**
+ * 草稿与已保存配置是否一致（阈值按数值比较，忽略首尾空白与多余小数 0）
+ * @param draft 当前草稿
+ * @param config 已保存配置
+ */
+const isSameConfig = (draft: Draft, config: RecognitionRuntimeConfig) => {
+  if (draft.intraThreads !== config.intraThreads || draft.topK !== config.topK) return false
+  if (draft.thresholdEnabled !== (config.threshold !== null)) return false
+  if (!draft.thresholdEnabled) return true
+  const trimmed = draft.thresholdInput.trim()
+  const parsed = Number(trimmed)
+  return trimmed.length > 0 && Number.isFinite(parsed) && parsed === config.threshold
+}
+
+/** 是否存在未保存改动：共用开关或任一版本草稿与后端状态不同 */
+const dirty = computed(() => {
+  const current = state.value
+  if (!current) return false
+  if (sharedDraft.value !== current.shared) return true
+  const sharedDraftValue = drafts.value[SHARED_KEY]
+  if (sharedDraftValue && !isSameConfig(sharedDraftValue, current.sharedConfig)) return true
+  for (const item of current.versions) {
+    const draft = drafts.value[item.version]
+    if (draft && !isSameConfig(draft, item.config)) return true
+  }
+  return false
+})
+
+/** 关闭前是否弹出保存确认 */
+const closeConfirmOpen = ref(false)
+
+/** 统一关闭入口：有未保存改动时先弹确认；无改动直接关闭 */
+const requestClose = () => {
+  if (saving.value) return
+  if (dirty.value) {
+    closeConfirmOpen.value = true
+    return
+  }
+  open.value = false
+}
+
+/** 抽屉/弹窗的关闭守卫：有改动时拦截并弹确认 */
+const handleBeforeClose = () => {
+  if (saving.value) return false
+  if (!dirty.value) return true
+  closeConfirmOpen.value = true
+  return false
+}
+
+/** 放弃未保存改动并关闭 */
+const confirmDiscard = () => {
+  closeConfirmOpen.value = false
+  open.value = false
+}
+
+/** 继续编辑：关闭确认框并留在当前弹窗 */
+const keepEditing = () => {
+  closeConfirmOpen.value = false
+}
+
+/** 保存并关闭：校验/保存失败时留在当前弹窗展示错误 */
+const confirmSave = async () => {
+  closeConfirmOpen.value = false
+  await handleSave()
+}
+
 const handleSave = async () => {
-  if (!state.value || !currentDraft.value || !adapter.saveRuntimeConfig || saving.value || sharedSaving.value) return
+  if (!state.value || !currentDraft.value || !adapter.saveRuntimeConfig || saving.value) return
   const { config, error } = buildConfig(currentDraft.value)
   if (!config) {
     saveError.value = error ?? recognitionCopy.runtimeConfigThreadsError
     return
   }
+  const nextShared = sharedDraft.value
   const wasShared = state.value.shared
-  const version = wasShared ? null : activeTab.value || null
-  if (!wasShared && !version) {
+  const version = nextShared ? null : activeTab.value || null
+  if (!nextShared && !version) {
     saveError.value = recognitionCopy.runtimeConfigNoVersions
     return
   }
   saving.value = true
   saveError.value = ""
   try {
+    // 保存按钮统一提交共用开关与当前配置：先按需切换共用模式，再保存配置
+    if (nextShared !== wasShared) {
+      if (!adapter.setRuntimeConfigShared) throw new Error("当前端暂不支持切换共用配置")
+      const switched = await adapter.setRuntimeConfigShared(nextShared)
+      if (disposed) return
+      state.value = switched
+    }
     const updated = await adapter.saveRuntimeConfig(version, config)
     if (disposed) return
     state.value = updated
+    sharedDraft.value = updated.shared
     const nextDrafts = { ...drafts.value }
     nextDrafts[SHARED_KEY] = createDraft(updated.sharedConfig)
     if (version) {
@@ -266,6 +335,7 @@ const handleSave = async () => {
 }
 
 watch(open, (isOpen) => {
+  closeConfirmOpen.value = false
   if (!isOpen) {
     saveError.value = ""
     return
@@ -280,28 +350,34 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent
-      class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 backdrop-blur-2xl sm:max-w-[560px]"
-      @pointer-down-outside.prevent
-    >
+  <ResponsiveDialog
+    v-model:open="open"
+    :title="recognitionCopy.runtimeConfigTitle"
+    :description="recognitionCopy.runtimeConfigDescription"
+    dialog-class="border-border/60 bg-card/95 backdrop-blur-2xl sm:max-w-[560px]"
+    footer-class="border-border/60 bg-muted/10 flex-wrap border-t px-5 py-3"
+    :before-close="handleBeforeClose"
+  >
+    <template #header>
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="bg-primary/15 text-primary ring-primary/25 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
             <SlidersHorizontal class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
-            <DialogHeader class="gap-1">
-              <DialogTitle class="text-base font-semibold tracking-tight">{{ recognitionCopy.runtimeConfigTitle }}</DialogTitle>
-              <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
+            <div class="flex flex-col gap-1">
+              <div class="text-base font-semibold tracking-tight">{{ recognitionCopy.runtimeConfigTitle }}</div>
+              <p class="text-muted-foreground text-xs leading-relaxed">
                 {{ recognitionCopy.runtimeConfigDescription }}
-              </DialogDescription>
-            </DialogHeader>
+              </p>
+            </div>
           </div>
         </div>
       </div>
+    </template>
 
-      <div class="flex max-h-[62vh] flex-col gap-4 overflow-y-auto px-5 py-4">
+    <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-5 py-4">
+      <div class="flex flex-col gap-4">
         <Alert v-if="loadError" variant="destructive">
           <CircleAlert />
           <AlertTitle>读取推理配置失败</AlertTitle>
@@ -320,20 +396,17 @@ onBeforeUnmount(() => {
           <div class="border-border/60 bg-muted/20 flex items-start justify-between gap-3 rounded-xl border p-3 text-left">
             <div class="flex min-w-0 flex-1 flex-col gap-1">
               <Label for="runtime-config-shared" class="text-xs font-medium">{{ recognitionCopy.runtimeConfigSharedLabel }}</Label>
-              <p class="text-muted-foreground text-[11px] leading-relaxed">{{ recognitionCopy.runtimeConfigSharedHint }}</p>
+              <p class="text-muted-foreground text-[11px] leading-relaxed">
+                {{ shared ? recognitionCopy.runtimeConfigSharedOnHint : recognitionCopy.runtimeConfigSharedOffHint }}
+              </p>
             </div>
-            <Switch
-              id="runtime-config-shared"
-              :model-value="shared"
-              :disabled="loading || saving || sharedSaving"
-              @update:model-value="handleSharedChange"
-            />
+            <Switch id="runtime-config-shared" :model-value="shared" :disabled="loading || saving" @update:model-value="handleSharedChange" />
           </div>
 
           <div v-if="versions.length" class="flex flex-col gap-2">
             <Tabs :model-value="activeTab" @update:model-value="handleTabChange">
-              <TabsList class="w-full justify-start overflow-x-auto">
-                <TabsTrigger v-for="item in versions" :key="item.version" :value="item.version" class="flex-none">
+              <TabsList class="h-auto w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
+                <TabsTrigger v-for="item in versions" :key="item.version" :value="item.version" class="h-7 flex-none">
                   <span class="font-mono text-xs">v{{ item.version }}</span>
                   <Badge v-if="item.active" variant="default" class="h-4 px-1 text-[10px]">当前</Badge>
                 </TabsTrigger>
@@ -363,7 +436,7 @@ onBeforeUnmount(() => {
                 :min="MIN_INTRA_THREADS"
                 :max="MAX_INTRA_THREADS"
                 :step="1"
-                :disabled="saving || sharedSaving"
+                :disabled="saving"
                 @update:model-value="onIntraThreadsChange"
               />
               <p class="text-muted-foreground text-[11px] leading-relaxed">{{ recognitionCopy.runtimeConfigThreadsHint }}</p>
@@ -379,7 +452,7 @@ onBeforeUnmount(() => {
                 :min="MIN_TOP_K"
                 :max="MAX_TOP_K"
                 :step="1"
-                :disabled="saving || sharedSaving"
+                :disabled="saving"
                 @update:model-value="onTopKChange"
               />
               <p class="text-muted-foreground text-[11px] leading-relaxed">{{ recognitionCopy.runtimeConfigTopKHint }}</p>
@@ -396,7 +469,7 @@ onBeforeUnmount(() => {
                 <Switch
                   id="runtime-threshold-default"
                   :model-value="!currentDraft.thresholdEnabled"
-                  :disabled="saving || sharedSaving"
+                  :disabled="saving"
                   @update:model-value="onThresholdDefaultChange"
                 />
               </div>
@@ -412,7 +485,7 @@ onBeforeUnmount(() => {
                   max="1"
                   step="0.001"
                   inputmode="decimal"
-                  :disabled="saving || sharedSaving"
+                  :disabled="saving"
                   placeholder="0.178475"
                   @input="onThresholdInput"
                 />
@@ -428,20 +501,40 @@ onBeforeUnmount(() => {
           </Alert>
         </template>
       </div>
+    </div>
 
-      <DialogFooter class="border-border/60 bg-muted/10 flex-row items-center justify-between gap-2 border-t px-5 py-3 sm:justify-between">
-        <Button variant="ghost" size="sm" :disabled="!currentDraft || saving || sharedSaving || loading" @click="handleResetDefaults">
+    <template #footer>
+      <div class="flex w-full items-center justify-between gap-2">
+        <Button variant="ghost" size="sm" :disabled="!currentDraft || saving || loading" @click="handleResetDefaults">
           <RotateCcw class="size-3.5" />
           {{ recognitionCopy.runtimeConfigResetButton }}
         </Button>
         <div class="flex items-center gap-2">
-          <Button variant="outline" size="sm" :disabled="saving || sharedSaving" @click="open = false">取消</Button>
-          <Button size="sm" :disabled="!currentDraft || saving || sharedSaving || loading" @click="handleSave">
+          <Button v-if="!isMobile" variant="outline" size="sm" :disabled="saving" @click="requestClose">取消</Button>
+          <Button size="sm" :disabled="!currentDraft || saving || loading || !dirty" @click="handleSave">
             <Loader v-if="saving" class="size-3.5 animate-spin" />
             <Check v-else class="size-3.5" />
             {{ saving ? recognitionCopy.runtimeConfigSaving : recognitionCopy.runtimeConfigSaveButton }}
           </Button>
         </div>
+      </div>
+    </template>
+  </ResponsiveDialog>
+
+  <!-- 未保存改动的关闭确认：居中弹窗，避免打断抽屉返回层级 -->
+  <Dialog v-model:open="closeConfirmOpen">
+    <DialogContent class="sm:max-w-sm" @pointer-down-outside.prevent>
+      <DialogHeader>
+        <DialogTitle class="flex items-center gap-2">
+          <TriangleAlert class="text-destructive size-4" />
+          是否保存配置？
+        </DialogTitle>
+        <DialogDescription>当前有未保存的修改，关闭后这些修改将不会生效。</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button variant="outline" @click="keepEditing">取消</Button>
+        <Button variant="destructive" @click="confirmDiscard">不保存</Button>
+        <Button @click="confirmSave">保存配置</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>

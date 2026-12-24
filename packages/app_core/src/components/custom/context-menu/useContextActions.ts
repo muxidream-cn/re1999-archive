@@ -1,9 +1,10 @@
-import { ClipboardPaste, Copy, Download, ExternalLink, Link, RefreshCw, TextSelect } from "@lucide/vue"
+import { ClipboardPaste, Copy, Download, ExternalLink, Link, RefreshCw, Settings, TextSelect } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { hasUtils, openUrl } from "@app/core/adapters/utils"
 import useDevice from "@app/core/hooks/useDevice"
 import useImageDownload from "@app/core/hooks/useImageDownload"
+import useQuickActionsDialog from "@app/core/hooks/useQuickActionsDialog"
 
 import { ContextGroupName, contextGroupOrder, type ContextGroupNameValue, type ContextTarget } from "./contextMenuConfig"
 
@@ -18,6 +19,7 @@ export const ContextActionId = {
   saveImage: "save-image",
   copyLink: "copy-link",
   openLink: "open-link",
+  quickActions: "quick-actions",
   reload: "reload",
 } as const
 
@@ -91,6 +93,7 @@ const fileNameFromUrl = (url: string) => {
 export const useContextActions = () => {
   const { isWeb } = useDevice()
   const { customDownload, downloadImg } = useImageDownload()
+  const { openQuickActionsDialog } = useQuickActionsDialog()
 
   /**
    * 复制文本：优先 Clipboard API，失败回退 textarea + execCommand
@@ -288,6 +291,13 @@ export const useContextActions = () => {
       group: ContextGroupName.link,
       run: (ctx) => openLink(ctx.href),
       enabled: (ctx) => /^(https?:|mailto:)/i.test(ctx.href),
+    },
+    {
+      id: ContextActionId.quickActions,
+      label: "便捷功能",
+      icon: Settings,
+      group: ContextGroupName.page,
+      run: () => openQuickActionsDialog(),
     },
     {
       id: ContextActionId.reload,

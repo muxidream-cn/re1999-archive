@@ -1,25 +1,27 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronUp, Plus, RefreshCw } from "@lucide/vue"
-import { storeToRefs } from "pinia"
+import { ChevronDown, Plus, RefreshCw, Search } from "@lucide/vue"
 
 import { RoleCreateRequest, RoleManageItem, RoleUpdateRequest } from "@app/core/apis/role/type"
+import MobileDrawer from "@app/core/components/custom/drawer/MobileDrawer.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import useRoleManage from "@app/core/hooks/useRoleManage"
-import { useRoleManageStore } from "@app/core/stores/useRoleManageStore"
 import useRolePrefs from "@app/core/views/role/useRolePrefs"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@shadcn/ui/sheet"
 
+import RoleActiveFilters from "./components/RoleActiveFilters.vue"
 import RoleColumnSettings from "./components/RoleColumnSettings.vue"
 import RoleDeleteDialog from "./components/RoleDeleteDialog.vue"
 import RoleDetailSheet from "./components/RoleDetailSheet.vue"
-import RoleFilterBar from "./components/RoleFilterBar.vue"
+import RoleFilterPanel from "./components/RoleFilterPanel.vue"
 import RoleFooterBar from "./components/RoleFooterBar.vue"
 import RoleFormSheet from "./components/RoleFormSheet.vue"
 import RoleTable from "./components/RoleTable.vue"
 
 const { columnOptions, visibleColumnKeys, setColumnVisible, timeFormat, pageSize, resetPrefs } = useRolePrefs()
+const { isMobile } = useDevice()
 
-/** 页面级 UI 状态(筛选区收起状态，持久化到 sessionStorage) */
-const roleManageStore = useRoleManageStore()
-const { filterCollapsed } = storeToRefs(roleManageStore)
+/** 筛选抽屉开关(移动端顶部半屏 / 桌面端右侧面板)；筛选条件本身仍由同一组 v-model 即时控制 */
+const filterOpen = ref(false)
 
 const {
   roleList,
@@ -44,7 +46,7 @@ const {
   resetFilters,
 } = useRoleManage({ pageSize })
 
-/** 生效中的筛选条件数量(按关键字/阵营/种族/状态分组统计)，用于筛选区收起时的提示 */
+/** 生效中的筛选条件数量(按关键字/阵营/种族/状态分组统计)，用于筛选按钮上的提示 */
 const activeFilterCount = computed(() => {
   let count = keyword.value.trim() ? 1 : 0
   if (campSelect.value.length) count++
@@ -52,11 +54,6 @@ const activeFilterCount = computed(() => {
   if (statusSelect.value.length) count++
   return count
 })
-
-/** 切换筛选区展开/收起(不清除已选筛选条件) */
-const toggleFilter = () => {
-  filterCollapsed.value = !filterCollapsed.value
-}
 
 /** 表格滚动控制(切换页码/每页条数后回到顶部) */
 const tableRef = ref<InstanceType<typeof RoleTable> | null>(null)
@@ -160,17 +157,9 @@ const handleDelete = async (role: RoleManageItem) => {
       </div> -->
 
       <div class="flex items-center gap-2">
-        <Button
-          variant="outline"
-          size="lg"
-          :title="filterCollapsed ? '展开筛选' : '收起筛选'"
-          :aria-expanded="!filterCollapsed"
-          @click="toggleFilter"
-        >
-          <ChevronDown v-if="filterCollapsed" />
-          <ChevronUp v-else />
-          <span class="md:hidden">筛选</span>
-          <span class="hidden md:inline">{{ filterCollapsed ? "展开筛选" : "收起筛选" }}</span>
+        <Button variant="outline" size="lg" title="打开筛选" :aria-expanded="filterOpen" @click="filterOpen = true">
+          <Search />
+          <span>筛选</span>
           <span
             v-if="activeFilterCount"
             class="bg-primary text-primary-foreground ml-0.5 rounded-full px-1 text-[10px] leading-4 font-medium tabular-nums"
@@ -202,23 +191,19 @@ const handleDelete = async (role: RoleManageItem) => {
       </div>
     </div>
 
-    <!-- 筛选区(静态，不吸顶，避免遮挡列表；收起时不卸载以保留筛选状态) -->
-    <RoleFilterBar
-      v-show="!filterCollapsed"
-      v-model:keyword="keyword"
-      v-model:camp="campSelect"
-      v-model:race="raceSelect"
-      v-model:status="statusSelect"
-      class="shrink-0"
-      :camp-options="campOptions"
-      :race-options="raceOptions"
-      :status-options="statusOptions"
-      :has-active-filter="hasActiveFilter"
-      @reset="resetFilters"
-    />
-
     <!-- 列表面板：内部唯一滚动区域 + 底部固定栏 -->
     <div class="bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border shadow-sm">
+      <!-- 已选筛选标签固定在表格上方，收起筛选抽屉后仍可查看已选条件并清空 -->
+      <RoleActiveFilters
+        v-if="hasActiveFilter"
+        v-model:keyword="keyword"
+        v-model:camp="campSelect"
+        v-model:race="raceSelect"
+        v-model:status="statusSelect"
+        class="shrink-0 border-b px-3 py-2"
+        @reset="resetFilters"
+      />
+
       <div class="min-h-0 flex-1 overflow-hidden">
         <RoleTable
           ref="tableRef"
@@ -244,6 +229,44 @@ const handleDelete = async (role: RoleManageItem) => {
         :page-count="pageCount"
       />
     </div>
+
+    <!-- 移动端筛选：顶部半屏滑入，单列纵排，关闭保留已选条件 -->
+    <MobileDrawer v-if="isMobile" v-model:open="filterOpen" title="筛选" direction="up" :overlay-blur="false" overlay-class="bg-transparent">
+      <div class="p-4">
+        <RoleFilterPanel
+          v-model:keyword="keyword"
+          v-model:camp="campSelect"
+          v-model:race="raceSelect"
+          v-model:status="statusSelect"
+          :camp-options="campOptions"
+          :race-options="raceOptions"
+          :status-options="statusOptions"
+          stacked
+          inline-control
+        />
+      </div>
+    </MobileDrawer>
+
+    <!-- 桌面端筛选：右侧滑入面板(非全屏)，与移动端共用同一组筛选条件 -->
+    <Sheet v-else v-model:open="filterOpen">
+      <SheetContent side="right" class="gap-0 p-0 sm:max-w-md" show-close-button :overlay-blur="false" overlay-class="bg-transparent">
+        <SheetHeader class="border-b p-4">
+          <SheetTitle>筛选</SheetTitle>
+        </SheetHeader>
+        <div class="min-h-0 flex-1 overflow-y-auto p-4">
+          <RoleFilterPanel
+            v-model:keyword="keyword"
+            v-model:camp="campSelect"
+            v-model:race="raceSelect"
+            v-model:status="statusSelect"
+            :camp-options="campOptions"
+            :race-options="raceOptions"
+            :status-options="statusOptions"
+            stacked
+          />
+        </div>
+      </SheetContent>
+    </Sheet>
 
     <!-- 新增角色抽屉(编辑统一走详情抽屉的编辑态) -->
     <RoleFormSheet

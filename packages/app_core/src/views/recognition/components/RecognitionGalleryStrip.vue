@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-show="items.length" class="rec-gallery">
+  <div v-show="items.length" class="rec-gallery" data-swipe-ignore>
     <Button
       variant="ghost"
       size="icon-sm"

@@ -4,6 +4,7 @@ import { toast } from "vue-sonner"
 
 import { getLive2DAdapter, type Live2DSource, type RemoteLive2DModelInfo } from "@app/core/adapters/live2d"
 import { openUrl } from "@app/core/adapters/utils"
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
 import useGithubListingCache from "@app/core/hooks/useGithubListingCache"
 import useSettings from "@app/core/hooks/useSettings"
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
@@ -13,7 +14,6 @@ import { buildLive2DModelsCacheKey, isRemoteLive2DModelInfoList, normalizeRemote
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
 import { Input } from "@shadcn/ui/input"
 import { Label } from "@shadcn/ui/label"
 import { ScrollArea } from "@shadcn/ui/scroll-area"
@@ -66,7 +66,7 @@ const toSourceRef = (source: Live2DSource) => ({
   rolesPath: source.rolesPath,
 })
 
-/** 远程角色列表缓存：默认读本地缓存不请求，仅点击刷新才请求并覆盖（缓存 1 天） */
+/** 远程角色列表缓存：默认读本地缓存不请求，仅点击刷新才请求并覆盖（缓存 1 个月） */
 const {
   data: remoteListingData,
   loading: loadingRemote,
@@ -287,32 +287,43 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent
-      class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 shadow-[0_28px_90px_-36px_rgba(99,102,241,0.75)] backdrop-blur-2xl sm:max-w-[660px]"
-      @pointer-down-outside.prevent
-    >
+  <ResponsiveDialog
+    v-model:open="open"
+    title="管理 Live2D 模型"
+    :description="
+      canPickDirectory
+        ? '从自定义的 GitHub 下载源选择角色 live2d 文件下载，如下载失败可自行下载并导入。'
+        : '从自定义的 GitHub 下载源选择角色 live2d 文件下载，模型会保存到应用私有存储目录。'
+    "
+    dialog-class="border-border/60 bg-card/95 backdrop-blur-2xl sm:max-w-[660px]"
+    footer-class="border-border/60 bg-card/80 border-t px-5 py-3"
+    :persistent="false"
+    hide-mobile-footer
+  >
+    <template #header>
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 relative border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="bg-primary/15 text-primary ring-primary/25 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
             <Settings2 class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
-            <DialogHeader class="gap-1">
-              <DialogTitle class="text-base font-semibold tracking-tight">管理 Live2D 模型</DialogTitle>
-              <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
+            <div class="flex flex-col gap-1">
+              <div class="text-base font-semibold tracking-tight">管理 Live2D 模型</div>
+              <p class="text-muted-foreground text-xs leading-relaxed">
                 {{
                   canPickDirectory
                     ? "从自定义的 GitHub 下载源选择角色 live2d 文件下载，如下载失败可自行下载并导入。"
                     : "从自定义的 GitHub 下载源选择角色 live2d 文件下载，模型会保存到应用私有存储目录。"
                 }}
-              </DialogDescription>
-            </DialogHeader>
+              </p>
+            </div>
           </div>
         </div>
       </div>
+    </template>
 
-      <div class="flex max-h-[64vh] flex-col gap-3 overflow-y-auto px-5 py-4">
+    <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-5 py-4">
+      <div class="flex flex-col gap-3">
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <Label class="text-xs font-medium">下载源</Label>
@@ -323,16 +334,16 @@ onBeforeUnmount(() => {
                 size="sm"
                 class="text-muted-foreground hover:text-foreground"
                 :disabled="pickingResourcePath || !adapter.supported"
-                :title="normalizedRoot ? `当前下载路径：${normalizedRoot}` : '选择 Live2D 下载路径'"
+                :title="normalizedRoot ? `当前存储路径：${normalizedRoot}` : '选择 Live2D 存储路径'"
                 @click="configureResourcePath"
               >
                 <Loader v-if="pickingResourcePath" class="size-3.5 animate-spin" />
                 <FolderOpen v-else class="size-3.5" />
-                {{ pickingResourcePath ? "选择中..." : "资源路径" }}
+                {{ pickingResourcePath ? "选择中..." : "存储路径" }}
               </Button>
               <Button variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" @click="sourceManagerOpen = true">
                 <Settings2 class="size-3.5" />
-                GitHub 源
+                管理
               </Button>
             </div>
           </div>
@@ -381,7 +392,7 @@ onBeforeUnmount(() => {
           </div>
           <Button variant="outline" size="sm" :disabled="!currentSource || loadingRemote" @click="refreshRemoteModels">
             <RefreshCcw class="size-3.5" :class="{ 'animate-spin': loadingRemote }" />
-            刷新列表
+            刷新
           </Button>
         </div>
 
@@ -398,7 +409,7 @@ onBeforeUnmount(() => {
             <Badge v-if="remoteListingStale" variant="outline" class="h-4 px-1 text-[9px]">已过期，可刷新</Badge>
             <Badge v-else-if="remoteListingFromCache" variant="secondary" class="h-4 px-1 text-[9px]">缓存</Badge>
           </span>
-          <span v-else-if="currentSource && !loadingRemote && !remoteError">尚未缓存远程列表，点击「刷新列表」获取</span>
+          <span v-else-if="currentSource && !loadingRemote && !remoteError">尚未缓存列表，点击「刷新」获取</span>
         </div>
 
         <div
@@ -416,7 +427,7 @@ onBeforeUnmount(() => {
             <p class="break-words">{{ remoteError }}</p>
             <Button variant="outline" size="sm" class="w-fit" :disabled="loadingRemote" @click="refreshRemoteModels">
               <RefreshCcw class="size-3.5" />
-              重新加载
+              重载
             </Button>
           </AlertDescription>
         </Alert>
@@ -428,7 +439,7 @@ onBeforeUnmount(() => {
             <p class="break-words">{{ remoteError }}</p>
             <Button variant="outline" size="sm" class="w-fit" :disabled="loadingRemote" @click="refreshRemoteModels">
               <RefreshCcw class="size-3.5" />
-              重新加载
+              重载
             </Button>
           </AlertDescription>
         </Alert>
@@ -440,12 +451,12 @@ onBeforeUnmount(() => {
           <FolderOpen class="text-muted-foreground size-6" />
           <template v-if="!remoteListingFetchedAt">
             <p class="text-sm font-medium">尚未缓存远程角色列表</p>
-            <p class="text-muted-foreground text-xs leading-relaxed">默认不请求 GitHub；点击「刷新列表」获取仓库角色目录（结果缓存 1 天）。</p>
+            <p class="text-muted-foreground text-xs leading-relaxed">默认不请求 GitHub；点击「刷新」获取仓库角色目录。</p>
           </template>
           <p v-else class="text-sm font-medium">当前父级文件夹下没有可下载的角色目录</p>
           <Button variant="outline" size="sm" :disabled="loadingRemote" @click="refreshRemoteModels">
             <RefreshCcw class="size-3.5" :class="{ 'animate-spin': loadingRemote }" />
-            {{ remoteListingFetchedAt ? "重新加载" : "刷新列表" }}
+            {{ remoteListingFetchedAt ? "重载" : "刷新" }}
           </Button>
         </div>
 
@@ -545,12 +556,8 @@ onBeforeUnmount(() => {
           <AlertDescription class="text-[11px] leading-relaxed break-words">{{ startError }}</AlertDescription>
         </Alert>
       </div>
-
-      <DialogFooter class="border-border/60 bg-card/80 border-t px-5 py-3">
-        <Button variant="outline" size="sm" @click="open = false">关闭</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    </div>
+  </ResponsiveDialog>
 
   <Live2DSourceManagerDialog v-model:open="sourceManagerOpen" />
 </template>

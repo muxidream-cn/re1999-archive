@@ -4,6 +4,7 @@
       <Toaster position="bottom-right" />
       <Live2DDownloadOverlay />
       <CloseBehaviorDialog v-model:open="closeDialogOpen" />
+      <QuickActionsDialog />
       <div id="app-container">
         <AppSidebar />
       </div>
@@ -25,6 +26,7 @@ import { autoStartLive2DPet, ensureDefaultLive2DResourcePath } from "@app/core/u
 import { ensureDefaultRecognitionResourcePath } from "@app/core/utils/recognitionSettings"
 import { setWindowSuspended } from "@app/core/utils/windowActivity"
 import Live2DDownloadOverlay from "@app/core/views/live2d/components/Live2DDownloadOverlay.vue"
+import QuickActionsDialog from "@app/core/views/settings/components/QuickActionsDialog.vue"
 import { Toaster } from "@shadcn/ui/sonner"
 
 // 启动时把持久化的组件透明度 / 容器颜色同步写回 CSS 变量，避免首屏闪烁

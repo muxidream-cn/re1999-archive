@@ -11,6 +11,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from "@shadcn/ui/sidebar/index"
 
 interface NavSubItem {
@@ -34,6 +35,7 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const { isMobile, setOpenMobile } = useSidebar()
 
 /**
  * 拆分站内地址，得到路径与查询参数
@@ -97,11 +99,12 @@ watch(
  * @param subItem 子菜单项
  */
 const onSubItemClick = (event: MouseEvent, subItem: NavSubItem) => {
-  if (subItem.url?.startsWith("/")) {
-    event.preventDefault()
-    event.stopPropagation()
-    router.push(subItem.url)
-  }
+  if (!subItem.url?.startsWith("/")) return
+  event.preventDefault()
+  event.stopPropagation()
+  void router.push(subItem.url)
+  // 移动端侧边栏为覆盖抽屉，跳转后自动收起，避免遮挡新页面
+  if (isMobile.value) setOpenMobile(false)
 }
 </script>
 

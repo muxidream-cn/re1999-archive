@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { Loader2 } from "@lucide/vue"
+import { Loader2, TriangleAlert } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { RoleCreateRequest, RoleManageItem, RoleUpdateRequest } from "@app/core/apis/role/type"
+import MobileDrawer from "@app/core/components/custom/drawer/MobileDrawer.vue"
 import useDevice from "@app/core/hooks/useDevice"
 import { composeRoleTags, createRoleDraft, getRoleStatusMeta, type RoleDraft, splitRoleTags, validateRoleDraft } from "@app/core/views/role/config"
+import { Button } from "@shadcn/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@shadcn/ui/sheet"
 
 import RoleFormFields from "./RoleFormFields.vue"
 
@@ -42,36 +46,69 @@ const emit = defineEmits<{
 
 const { isMobile } = useDevice()
 
-/** 是否为编辑模式 */
 const isEdit = computed(() => Boolean(props.role))
-/** 当前角色的状态元信息 */
 const statusMeta = computed(() => (props.role ? getRoleStatusMeta(props.role.status) : null))
-/** 抽屉方向：移动端底部，桌面端右侧 */
-const sheetSide = computed<"bottom" | "right">(() => (isMobile.value ? "bottom" : "right"))
+const title = computed(() => (isEdit.value ? "编辑角色" : "新建角色"))
 
-/** 表单数据(status 仅在编辑时使用) */
 const form = reactive<RoleDraft>(createRoleDraft())
-
-/** 字段错误信息 */
 const errors = reactive<Record<string, string>>({})
+/** 打开时的表单快照，用于判断是否存在未保存修改 */
+const snapshot = ref<RoleDraft>(createRoleDraft())
+/** 放弃修改确认框开关 */
+const discardOpen = ref(false)
 
-/** 清空错误信息 */
 const clearErrors = () => {
   for (const key of Object.keys(errors)) delete errors[key]
 }
 
-/** 用当前角色(或空值)重置表单 */
 const resetForm = () => {
   Object.assign(form, createRoleDraft(props.role))
+  snapshot.value = { ...form, tags: [...form.tags] }
   clearErrors()
 }
 
-/** 抽屉打开时按当前角色初始化表单 */
-watch(open, (visible) => {
-  if (visible) resetForm()
+const isDirty = computed(() => {
+  const base = snapshot.value
+  return (
+    form.name !== base.name ||
+    form.camp !== base.camp ||
+    form.race !== base.race ||
+    form.status !== base.status ||
+    composeRoleTags(form.tags) !== composeRoleTags(base.tags)
+  )
 })
 
-/** 前端校验，规则与服务端 RoleInsertSchema 保持一致 */
+watch(open, (visible) => {
+  if (visible) {
+    discardOpen.value = false
+    resetForm()
+  }
+})
+
+/** 统一关闭入口；移动端返回、取消和手势都先检查未保存修改 */
+const requestClose = () => {
+  if (isDirty.value) {
+    discardOpen.value = true
+    return
+  }
+  open.value = false
+}
+
+/** 移动抽屉的关闭守卫：有修改时先弹确认并保持抽屉打开 */
+const beforeMobileClose = () => {
+  if (!isDirty.value) return true
+  discardOpen.value = true
+  return false
+}
+
+const confirmDiscard = () => {
+  discardOpen.value = false
+  open.value = false
+}
+const keepEditing = () => {
+  discardOpen.value = false
+}
+
 const validate = () => {
   clearErrors()
   const result = validateRoleDraft(form)
@@ -79,7 +116,6 @@ const validate = () => {
   return Object.keys(result).length === 0
 }
 
-/** 提交表单 */
 const handleSubmit = () => {
   if (props.isSubmitting || !validate()) return
 
@@ -87,7 +123,6 @@ const handleSubmit = () => {
     name: form.name.trim(),
     camp: form.camp.trim(),
     race: form.race.trim(),
-    // 标签在代码内拼成英文逗号分隔的字符串
     tags: composeRoleTags(form.tags),
   }
 
@@ -97,14 +132,12 @@ const handleSubmit = () => {
   }
 
   const data: RoleUpdateRequest = { id: props.role.id, ...fields }
-  // 状态仅在允许切换且确有变化时提交，避免后端"该信息已被锁定"类拒绝
   if (statusMeta.value?.canEditStatus && form.status !== props.role.status) data.status = form.status
 
   const unchanged =
     data.name === props.role.name &&
     data.camp === props.role.camp &&
     data.race === props.role.race &&
-    // 原始标签串可能带空格，比较前统一规范化，避免误判为已修改
     data.tags === composeRoleTags(splitRoleTags(props.role.tags)) &&
     data.status === undefined
 
@@ -118,10 +151,36 @@ const handleSubmit = () => {
 </script>
 
 <template>
-  <Sheet v-model:open="open">
-    <SheetContent :side="sheetSide" class="gap-0 p-0" :class="isMobile ? 'max-h-[85vh] rounded-t-xl' : 'sm:max-w-md'">
+  <template v-if="isMobile">
+    <!-- 移动端新建/编辑：全屏右入抽屉，顶部只保留返回和居中标题 -->
+    <MobileDrawer v-model:open="open" :title="title" :before-close="beforeMobileClose">
+      <form id="role-form" class="p-4" @submit.prevent="handleSubmit">
+        <RoleFormFields
+          :form="form"
+          :errors="errors"
+          :is-edit="isEdit"
+          :status-meta="statusMeta"
+          :camp-options="campOptions"
+          :race-options="raceOptions"
+        />
+      </form>
+
+      <template #footer>
+        <div class="flex shrink-0 justify-end gap-2 border-t p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+          <Button type="button" variant="outline" :disabled="isSubmitting" @click="requestClose">取消</Button>
+          <Button type="submit" form="role-form" :disabled="isSubmitting">
+            <Loader2 v-if="isSubmitting" class="animate-spin" />
+            {{ isSubmitting ? "保存中..." : "保存" }}
+          </Button>
+        </div>
+      </template>
+    </MobileDrawer>
+  </template>
+
+  <Sheet v-else v-model:open="open">
+    <SheetContent side="right" class="gap-0 p-0 sm:max-w-md">
       <SheetHeader class="border-b p-4">
-        <SheetTitle>{{ isEdit ? "编辑角色" : "新建角色" }}</SheetTitle>
+        <SheetTitle>{{ title }}</SheetTitle>
         <SheetDescription>
           {{ isEdit ? `ID #${role?.id} · ${statusMeta?.description ?? ""}` : "创建一条新的角色档案，保存后立即生效" }}
         </SheetDescription>
@@ -140,7 +199,7 @@ const handleSubmit = () => {
         </div>
 
         <SheetFooter class="flex-row justify-end gap-2 border-t p-4">
-          <Button type="button" variant="outline" :disabled="isSubmitting" @click="open = false">取消</Button>
+          <Button type="button" variant="outline" :disabled="isSubmitting" @click="requestClose">取消</Button>
           <Button type="submit" :disabled="isSubmitting">
             <Loader2 v-if="isSubmitting" class="animate-spin" />
             {{ isSubmitting ? "保存中..." : "保存" }}
@@ -149,4 +208,21 @@ const handleSubmit = () => {
       </form>
     </SheetContent>
   </Sheet>
+
+  <!-- 未保存修改的二次确认：居中弹窗，不进入右抽屉返回层级 -->
+  <Dialog v-model:open="discardOpen">
+    <DialogContent class="sm:max-w-sm" @pointer-down-outside.prevent>
+      <DialogHeader>
+        <DialogTitle class="flex items-center gap-2">
+          <TriangleAlert class="text-destructive size-4" />
+          放弃未保存的修改？
+        </DialogTitle>
+        <DialogDescription>关闭后本次填写的内容不会保存，且无法恢复。</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button variant="outline" @click="keepEditing">继续编辑</Button>
+        <Button variant="destructive" @click="confirmDiscard">放弃修改</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>

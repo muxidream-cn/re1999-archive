@@ -9,7 +9,7 @@ interface UseGithubListingCacheOptions<T> {
   fetcher: () => Promise<T>
   /** 缓存数据结构校验，避免旧版本缓存直接渲染 */
   validate?: (value: unknown) => value is T
-  /** 缓存有效期（毫秒），默认 1 天 */
+  /** 缓存有效期（毫秒），默认 1 个月 */
   ttlMs?: number
 }
 

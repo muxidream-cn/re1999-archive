@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5172,
+      strictPort: true,
       host: "0.0.0.0",
     },
     //下面的esbuild和build用于压缩打包后的代码,注释掉可以在线上看报错

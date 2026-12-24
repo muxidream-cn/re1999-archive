@@ -37,7 +37,9 @@ export default defineConfig(({ mode }) =>
       },
     },
     server: {
-      port: 5172,
+      // 避免占用 Tauri 应用端固定使用的 5172 端口（会被应用窗口误当作自身前端加载）
+      port: 5180,
+      strictPort: true,
       host: "0.0.0.0",
       open: true,
     },

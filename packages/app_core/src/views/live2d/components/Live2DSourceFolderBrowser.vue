@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
       <p class="text-destructive max-w-full text-[11px] break-words">{{ error }}</p>
       <Button variant="outline" size="sm" @click="loadDirectories">
         <RefreshCcw class="size-3.5" />
-        重新加载
+        重载
       </Button>
     </div>
 

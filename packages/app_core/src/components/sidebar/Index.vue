@@ -1,30 +1,43 @@
 <script setup lang="ts">
-import { AppWindow, Component, Download, Globe, Moon, RefreshCcw, Smartphone, Sun } from "@lucide/vue"
-import dayjs from "dayjs"
 import { useRouter, useRoute } from "vue-router"
 
 import { openUrl, setStatusBar } from "@app/core/adapters/utils"
-import { formatAppArch } from "@app/core/apis/app/arch"
-import { AppLatestVersion } from "@app/core/apis/app/type"
+import AppDownloadDialog from "@app/core/components/sidebar/components/AppDownloadDialog.vue"
 import AppSidebar from "@app/core/components/sidebar/components/AppSideBar.vue"
+import MobileSwipeNavigation from "@app/core/components/sidebar/components/MobileSwipeNavigation.vue"
 import useDevice from "@app/core/hooks/useDevice"
+import useSettings from "@app/core/hooks/useSettings"
 import useSystem from "@app/core/hooks/useSystem"
 import useTheme from "@app/core/hooks/useTheme"
-import { ThemeMode } from "@app/core/types/system"
-import { refreshPage } from "@app/core/utils/common"
-import { formatByte } from "@app/core/utils/download"
-import { openWebsite } from "@app/core/utils/platform"
+import { openWebsite, PROJECT_GITHUB_URL } from "@app/core/utils/platform"
+import {
+  getNextQuickThemeMode,
+  getQuickActionDefinition,
+  getQuickActionIcon,
+  getQuickThemeModeIcon,
+  getQuickThemeModeLabel,
+  isQuickActionRouteActive,
+  isQuickActionVisible,
+  parseQuickActions,
+  type QuickActionItem,
+} from "@app/core/utils/quickActions"
 import { applyDarkClass } from "@app/core/utils/theme"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@shadcn/ui/breadcrumb"
+import { Button } from "@shadcn/ui/button"
 import { Separator } from "@shadcn/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@shadcn/ui/sidebar/index"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shadcn/ui/tabs"
-const { isWeb, isMobile, isDesktop, isTauri } = useDevice()
+
+const { isWeb } = useDevice()
 const route = useRoute()
+const router = useRouter()
+const settings = useSettings()
 
 // 主题与背景图的真值来源：themeMode / backgroundImage 持久化在设置项中，isDark 含 auto 跟随系统
 const { themeMode, backgroundImage, isDark: targetDark } = useTheme()
-const { changeBG, restoreBG, removeBG, getLatestVersion } = useSystem()
+const { changeBG, restoreBG, removeBG } = useSystem()
+
+/** 下载弹窗开关（由便捷按钮触发） */
+const downloadDialogOpen = ref(false)
 
 const pageRouteList = computed(() => {
   const list = route.matched
@@ -41,8 +54,7 @@ const pageRouteList = computed(() => {
 })
 
 const jumpTo = (routeName: symbol | string) => {
-  const router = useRouter()
-  if (routeName) router.push({ name: routeName })
+  if (routeName) void router.push({ name: routeName })
   else console.log("无法跳转到指定路由", routeName)
 }
 
@@ -89,86 +101,94 @@ const applyTheme = (dark: boolean, bg: string | null) => {
 
 watch([targetDark, backgroundImage], ([dark, bg]) => applyTheme(dark, bg), { immediate: true })
 
-/** 页头按钮：始终翻转「当前生效外观」；auto 态点击即脱离 auto 落到手动模式 */
-const toggleDark = () => {
-  themeMode.value = targetDark.value ? ThemeMode.light : ThemeMode.dark
+/** 当前生效的快捷按钮配置（全部移除即不显示） */
+const quickActions = computed<QuickActionItem[]>(() => parseQuickActions(settings.getValue("general.quickActions")))
+
+/**
+ * 快捷按钮的悬停提示文案
+ * @param item 快捷按钮配置项
+ */
+const quickActionTitle = (item: QuickActionItem) => {
+  if (item.id === "theme") {
+    const current = getQuickThemeModeLabel(themeMode.value)
+    const next = getQuickThemeModeLabel(getNextQuickThemeMode(themeMode.value))
+    return `当前${current}，点击切换为${next}`
+  }
+  if (item.id === "background") return targetDark.value ? "切换背景图（仅日间模式可用）" : "切换背景图"
+  const def = getQuickActionDefinition(item.id)
+  if (isQuickActionRouteActive(item.id, route.path)) return `${def?.label ?? item.id}（当前页面）`
+  return def?.label ?? item.id
 }
 
-const buttonLists = computed(() => [
-  {
-    icon: Sun,
-    label: "日间模式",
-    // 当前为深色（含 auto 且系统深色）时，显示「切到日间」
-    isShow: targetDark.value,
-    onClick: toggleDark,
-  },
-  {
-    icon: Moon,
-    label: "夜间模式",
-    // 当前为浅色（含 auto 且系统浅色）时，显示「切到夜间」
-    isShow: !targetDark.value,
-    onClick: toggleDark,
-  },
-  {
-    icon: Globe,
-    label: "网站",
-    isShow: isTauri.value,
-    onClick: openWebsite,
-  },
-  // {
-  //   icon: Download,
-  //   label: "桌面程序",
-  //   isShow: isWeb.value && isDesktop.value,
-  //   onClick: refreshPage,
-  // },
-  // {
-  //   icon: Download,
-  //   label: "安卓程序",
-  //   isShow: isWeb.value && isMobile.value,
-  //   onClick: refreshPage,
-  // },
-  {
-    icon: RefreshCcw,
-    label: "刷新",
-    isShow: isTauri.value,
-    onClick: refreshPage,
-  },
-])
+/**
+ * 快捷按钮图标：日夜切换按当前主题模式展示对应图标
+ * @param item 快捷按钮配置项
+ */
+const quickActionIcon = (item: QuickActionItem) => (item.id === "theme" ? getQuickThemeModeIcon(themeMode.value) : getQuickActionIcon(item))
 
-/** 最新的程序版本信息 */
-const versionList = ref<AppLatestVersion[]>([])
+/** 顶栏渲染的快捷按钮（过滤当前端不显示的动作；背景图夜间模式、当前页面对应的路由按钮置灰） */
+const visibleQuickActions = computed(() =>
+  quickActions.value
+    .map((item) => {
+      const def = getQuickActionDefinition(item.id)
+      if (!def) return null
+      if (!isQuickActionVisible(item.id, isWeb.value)) return null
+      const routeActive = isQuickActionRouteActive(item.id, route.path)
+      return {
+        item,
+        icon: quickActionIcon(item),
+        title: quickActionTitle(item),
+        disabled: (item.id === "background" && targetDark.value) || routeActive,
+      }
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+)
 
-/** 按平台聚合的版本信息，同一平台的多个架构分别展示，避免出现重复页签 */
-const platformVersions = computed(() => {
-  const grouped = new Map<string, AppLatestVersion[]>()
-  for (const item of versionList.value) {
-    const list = grouped.get(item.platform)
-    if (list) list.push(item)
-    else grouped.set(item.platform, [item])
+/**
+ * 执行快捷动作
+ * @param item 快捷按钮配置项
+ */
+const runQuickAction = (item: QuickActionItem) => {
+  switch (item.id) {
+    case "download":
+      if (isWeb.value) downloadDialogOpen.value = true
+      return
+    case "website":
+      openWebsite()
+      return
+    case "github":
+      void openUrl(PROJECT_GITHUB_URL).catch((error) => console.warn("打开项目地址失败:", error))
+      return
+    case "background":
+      if (targetDark.value) return
+      void changeBG(true).catch(onBackgroundError)
+      return
+    case "theme":
+      themeMode.value = getNextQuickThemeMode(themeMode.value)
+      return
+    default: {
+      const path = getQuickActionDefinition(item.id)?.routePath
+      if (path && path !== route.path) void router.push(path)
+    }
   }
-  return [...grouped].map(([platform, items]) => ({ platform, items }))
-})
-
-const open = ref(false)
-
-onMounted(async () => {
-  // 组件透明度 / 容器颜色由 App.vue 的 applyStartupSettings() 在首屏同步写回，此处不再重复
-  if (isWeb.value) versionList.value = await getLatestVersion()
-})
+}
 </script>
 
 <template>
   <SidebarProvider>
     <AppSidebar />
+    <MobileSwipeNavigation />
     <SidebarInset>
       <header
         class="flex shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12"
         style="height: var(--header-height)"
+        data-context-menu="page"
+        data-context-actions="quick-actions reload"
       >
-        <div class="flex items-center gap-2 px-4">
-          <SidebarTrigger class="-ml-1" />
+        <div class="flex w-full min-w-0 items-center gap-2 px-4">
+          <SidebarTrigger class="-ml-1 shrink-0" />
           <Separator orientation="vertical" class="mr-2 data-[orientation=vertical]:h-4" />
-          <Breadcrumb>
+          <Breadcrumb class="min-w-0">
             <BreadcrumbList>
               <template v-for="(page, index) in pageRouteList" :key="page.name">
                 <BreadcrumbItem v-if="index === pageRouteList.length - 1" @click="jumpTo(page.name)">
@@ -183,50 +203,25 @@ onMounted(async () => {
               </template>
             </BreadcrumbList>
           </Breadcrumb>
-          <div class="absolute right-4 flex items-center justify-between">
-            <Dialog v-model:open="open">
-              <DialogTrigger as-child>
-                <Button v-if="isWeb" variant="ghost" size="icon">
-                  <Download />
-                </Button>
-              </DialogTrigger>
-
-              <DialogContent class="sm:max-w-md" @pointer-down-outside.prevent>
-                <DialogHeader>
-                  <DialogTitle class="text-center">下载</DialogTitle>
-                </DialogHeader>
-
-                <Tabs :default-value="isDesktop ? 'windows' : 'android'" class="text-center">
-                  <TabsList class="mx-auto">
-                    <TabsTrigger value="windows"> <AppWindow class="mr-2 h-4 w-4" /> Windows </TabsTrigger>
-                    <TabsTrigger value="android"> <Smartphone class="mr-2 h-4 w-4" /> Android </TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent v-for="group in platformVersions" :key="group.platform" :value="group.platform">
-                    <div
-                      v-for="item in group.items"
-                      :key="`${item.platform}_${item.architecture}`"
-                      class="flex flex-col items-center justify-center gap-1 opacity-50"
-                    >
-                      <Label>版本信息：{{ item.platform }}_{{ formatAppArch(item.architecture) }}_V{{ item.version }}</Label>
-                      <Label>发布时间：{{ dayjs(item.publish_time).format("YY-MM-DD HH:mm:ss") }}</Label>
-                      <Label>文件大小：{{ formatByte(Number(item.file_size), "MB") }}</Label>
-                      <Label class="text-red-500">APP暂未备案，暂不提供分发</Label>
-                      <Button :disabled="true" class="m-2" @click="openUrl(item.download_url)">
-                        <Download />
-                        下载
-                      </Button>
-                    </div>
-                  </TabsContent>
-                </Tabs>
-              </DialogContent>
-            </Dialog>
-            <template v-for="item in buttonLists" :key="item.label">
-              <Button v-if="item.isShow" variant="ghost" size="icon" @click="item.onClick">
-                <component :is="item.icon" />
+          <div
+            v-if="visibleQuickActions.length"
+            class="ml-auto flex min-w-0 shrink [scrollbar-width:none] items-center gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden"
+          >
+            <template v-for="entry in visibleQuickActions" :key="entry.item.id">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="shrink-0"
+                :disabled="entry.disabled"
+                :aria-label="entry.title"
+                :title="entry.title"
+                @click="runQuickAction(entry.item)"
+              >
+                <component :is="entry.icon" />
               </Button>
             </template>
           </div>
+          <AppDownloadDialog v-model:open="downloadDialogOpen" />
         </div>
       </header>
       <div class="flex flex-col gap-4 pt-0 pr-1 pl-2 md:pr-3 md:pl-4" style="height: calc(100vh - var(--header-height) - var(--status-bar-height))">

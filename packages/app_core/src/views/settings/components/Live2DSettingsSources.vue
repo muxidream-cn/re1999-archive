@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderOpen, Settings2 } from "@lucide/vue"
+import { ChevronRight } from "@lucide/vue"
 import { toast } from "vue-sonner"
 
 import { getLive2DAdapter } from "@app/core/adapters/live2d"
@@ -9,9 +9,9 @@ import { openDefaultLive2DPet } from "@app/core/utils/live2dSettings"
 import Live2DDownloadDialog from "@app/core/views/live2d/components/Live2DDownloadDialog.vue"
 import Live2DWebLocalManagerDialog from "@app/core/views/live2d/components/Live2DWebLocalManagerDialog.vue"
 import Live2DWebSourceManagerDialog from "@app/core/views/live2d/components/Live2DWebSourceManagerDialog.vue"
-import { Button } from "@shadcn/ui/button"
+import Live2DSettingsCache from "@app/core/views/settings/components/Live2DSettingsCache.vue"
+import SettingsSelectField from "@app/core/views/settings/components/SettingsSelectField.vue"
 import { Label } from "@shadcn/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
 import { Switch } from "@shadcn/ui/switch"
 
 const settings = useSettings()
@@ -69,6 +69,9 @@ const defaultPetModel = computed({
   set: (value: string) => settings.setValue("live2d.defaultPetModel", value),
 })
 
+/** 默认桌宠模型选项：来自当前资源文件夹中已安装的模型 */
+const petModelOptions = computed(() => installedModels.value.map((model) => ({ label: model, value: model })))
+
 /** 桌宠模式总开关：开启时立即打开默认桌宠，关闭时同步关闭正在运行的桌宠窗口 */
 const petMode = computed({
   get: () => settings.getValue("live2d.petMode"),
@@ -106,69 +109,70 @@ const modelHint = computed(() => {
 <template>
   <div class="divide-y">
     <template v-if="browserResourceMode">
-      <div class="flex items-center justify-between gap-6 py-4">
-        <div class="flex min-w-0 flex-col gap-1">
-          <Label class="text-sm">管理本地模型</Label>
-          <p class="text-muted-foreground text-xs">导入本地模型文件夹、删除已导入模型并查看浏览器本地存储占用</p>
-        </div>
-        <Button variant="outline" size="sm" class="shrink-0" @click="localManagerOpen = true">
-          <FolderOpen class="size-3.5" />
-          管理
-        </Button>
-      </div>
+      <button
+        type="button"
+        class="hover:bg-muted/40 flex w-full items-center justify-between gap-6 py-4 text-left transition-colors"
+        @click="localManagerOpen = true"
+      >
+        <span class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+          <span class="w-40 shrink-0 text-sm sm:w-56">本地 Live2D 模型</span>
+          <span class="text-muted-foreground text-xs">导入本地模型文件夹、删除已导入模型</span>
+        </span>
+        <ChevronRight class="text-muted-foreground size-4 shrink-0" />
+      </button>
 
-      <div class="flex items-center justify-between gap-6 py-4">
-        <div class="flex min-w-0 flex-col gap-1">
-          <Label class="text-sm">管理 GitHub 模型</Label>
-          <p class="text-muted-foreground text-xs">管理 GitHub 模型源，获取、下载或删除 Live2D 模型；默认不请求，远程列表缓存 1 天</p>
-        </div>
-        <Button variant="outline" size="sm" class="shrink-0" @click="sourceManagerOpen = true">
-          <Settings2 class="size-3.5" />
-          管理
-        </Button>
-      </div>
+      <button
+        type="button"
+        class="hover:bg-muted/40 flex w-full items-center justify-between gap-6 py-4 text-left transition-colors"
+        @click="sourceManagerOpen = true"
+      >
+        <span class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+          <span class="w-40 shrink-0 text-sm sm:w-56">GitHub 的 Live2D 模型</span>
+          <span class="text-muted-foreground text-xs">管理 GitHub 模型源，获取、下载或删除 Live2D 模型</span>
+        </span>
+        <ChevronRight class="text-muted-foreground size-4 shrink-0" />
+      </button>
+
+      <Live2DSettingsCache />
     </template>
 
-    <div v-if="canDownloadRemote" class="flex items-center justify-between gap-6 py-4">
-      <div class="flex min-w-0 flex-col gap-1">
-        <Label class="text-sm">管理 GitHub 模型</Label>
-        <p class="text-muted-foreground text-xs">管理 GitHub 模型源，获取、下载或删除 Live2D 模型，已保存 {{ sourceStore.sources.length }} 个源</p>
-      </div>
-      <Button variant="outline" size="sm" class="shrink-0" @click="open = true">
-        <Settings2 class="size-3.5" />
-        管理
-      </Button>
-    </div>
+    <button
+      v-if="canDownloadRemote"
+      type="button"
+      class="hover:bg-muted/40 flex w-full items-center justify-between gap-6 py-4 text-left transition-colors"
+      @click="open = true"
+    >
+      <span class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+        <span class="w-40 shrink-0 text-sm sm:w-56">管理 GitHub 模型</span>
+        <span class="text-muted-foreground text-xs">
+          管理 GitHub 模型源，获取、下载或删除 Live2D 模型，已保存 {{ sourceStore.sources.length }} 个源
+        </span>
+      </span>
+      <ChevronRight class="text-muted-foreground size-4 shrink-0" />
+    </button>
 
     <template v-if="canUseDesktopPet">
-      <div class="flex items-center justify-between gap-6 py-4">
-        <div class="flex min-w-0 flex-col gap-1">
-          <Label class="text-sm" title="用于 Live2D 页面首次加载与桌宠开启时打开的默认桌宠模型">默认桌宠模型</Label>
-          <p class="text-muted-foreground text-xs">{{ modelHint }}</p>
-        </div>
-        <Select v-model="defaultPetModel" :disabled="loadingModels || !installedModels.length">
-          <SelectTrigger class="w-56 shrink-0" aria-label="选择默认桌宠模型">
-            <SelectValue :placeholder="installedModels.length ? '请选择默认桌宠模型' : '暂无已安装模型'" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="model in installedModels" :key="model" :value="model">
-              <span class="font-mono text-xs">{{ model }}</span>
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <SettingsSelectField
+        v-model="defaultPetModel"
+        label="默认桌宠模型"
+        description="用于 Live2D 页面首次加载与桌宠开启时打开的默认桌宠模型"
+        :hint="modelHint"
+        :placeholder="installedModels.length ? '请选择默认桌宠模型' : '暂无已安装模型'"
+        :options="petModelOptions"
+        :disabled="loadingModels || !installedModels.length"
+      />
 
       <div class="flex items-center justify-between gap-6 py-4">
-        <div class="flex min-w-0 flex-col gap-1">
-          <Label class="text-sm" title="桌宠功能总开关，开启后立即打开默认桌宠">桌宠模式</Label>
+        <div class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+          <Label class="w-40 shrink-0 text-sm sm:w-56" title="桌宠功能总开关，开启后立即打开默认桌宠">桌宠模式</Label>
           <p class="text-muted-foreground text-xs">开启后立即打开默认桌宠；关闭时会一并关闭正在运行的桌宠</p>
         </div>
         <Switch v-model="petMode" aria-label="桌宠模式" />
       </div>
 
       <div class="flex items-center justify-between gap-6 py-4" :class="{ 'opacity-60': !petMode }">
-        <div class="flex min-w-0 flex-col gap-1">
-          <Label class="text-sm" title="开启后应用启动时会自动打开默认桌宠模型">桌宠随程序启动</Label>
+        <div class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+          <Label class="w-40 shrink-0 text-sm sm:w-56" title="开启后应用启动时会自动打开默认桌宠模型">桌宠随程序启动</Label>
           <p class="text-muted-foreground text-xs">
             {{ petMode ? "开启后应用启动时会自动打开上面的默认桌宠模型" : "需先开启“桌宠模式”后才能设置" }}
           </p>

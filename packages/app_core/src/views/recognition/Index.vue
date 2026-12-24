@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { Cloud, FolderOpen, Info, Loader, Monitor, Play, RefreshCcw, Settings2, SlidersHorizontal, Square } from "@lucide/vue"
 
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import useRecognition from "@app/core/hooks/useRecognition"
 import { cn } from "@app/core/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@shadcn/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@shadcn/ui/dialog"
 import { Label } from "@shadcn/ui/label"
 import { Progress } from "@shadcn/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shadcn/ui/tabs"
@@ -17,6 +18,7 @@ import RecognitionCandidatePanel from "./components/RecognitionCandidatePanel.vu
 import RecognitionGalleryStrip from "./components/RecognitionGalleryStrip.vue"
 import RecognitionImagePanel from "./components/RecognitionImagePanel.vue"
 import RecognitionRuntimeConfigDialog from "./components/RecognitionRuntimeConfigDialog.vue"
+import RecognitionSettingsDrawer from "./components/RecognitionSettingsDrawer.vue"
 import RecognitionVersionManagerDialog from "./components/RecognitionVersionManagerDialog.vue"
 import { imageCountLimitText, imageLimitHint, recognitionCopy } from "./recognitionCopy"
 
@@ -62,9 +64,13 @@ const {
   selectTarget,
 } = useRecognition()
 
+const { isMobile } = useDevice()
+
 const versionDialogOpen = ref(false)
 const runtimeConfigDialogOpen = ref(false)
 const guideDialogOpen = ref(false)
+/** 移动端角色识别设置抽屉开关（含推理配置与模型版本入口） */
+const settingsDrawerOpen = ref(false)
 
 /** 顶部批量/画廊卡片：支持目录扫描的端始终显示文件夹入口，其余端选图后显示进度与画廊 */
 const showBatchCard = computed(() => capabilities.canScanDirectory || items.value.length > 0 || Boolean(scanError.value))
@@ -133,17 +139,19 @@ const handleInferenceModeChange = (value: unknown) => {
           </Badge>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Dialog v-model:open="guideDialogOpen">
-            <DialogTrigger as-child>
-              <Button variant="outline">
-                <Info class="size-3.5" />
-                模式说明
-              </Button>
-            </DialogTrigger>
-            <DialogContent class="max-w-xl" @pointer-down-outside.prevent>
-              <DialogHeader>
-                <DialogTitle>本地推理与云端推理说明</DialogTitle>
-              </DialogHeader>
+          <Button variant="outline" @click="guideDialogOpen = true">
+            <Info class="size-3.5" />
+            模式说明
+          </Button>
+
+          <ResponsiveDialog
+            v-model:open="guideDialogOpen"
+            title="本地推理与云端推理说明"
+            dialog-class="sm:max-w-2xl"
+            hide-mobile-footer
+            mobile-direction="up"
+          >
+            <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto p-4">
               <Tabs :default-value="capabilities.hasLocalInference ? 'local' : 'cloud'" class="gap-3">
                 <TabsList class="grid w-full grid-cols-2">
                   <TabsTrigger value="local">
@@ -163,7 +171,8 @@ const handleInferenceModeChange = (value: unknown) => {
                     </li>
                     <li>
                       <span class="text-foreground font-medium">配置极低(需本站APP)：</span>
-                      普通 CPU 即可，无需独立显卡，无需联网；默认 4 线程推理，可在「{{ recognitionCopy.runtimeConfigButton }}」中调整线程数、Top-K 候选数与阈值，图片全程在本机处理、不上传。
+                      普通 CPU 即可，无需独立显卡，无需联网；默认 4 线程推理，可在「{{ recognitionCopy.runtimeConfigButton }}」中调整线程数、Top-K
+                      候选数与阈值，图片全程在本机处理、不上传。
                     </li>
                     <li>
                       <span class="text-foreground font-medium">版本一致：</span>
@@ -192,16 +201,19 @@ const handleInferenceModeChange = (value: unknown) => {
                   </ul>
                 </TabsContent>
               </Tabs>
-              <DialogFooter>
-                <Button variant="outline" @click="guideDialogOpen = false">知道了</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-          <Button v-if="capabilities.canConfigureRuntime" variant="outline" @click="runtimeConfigDialogOpen = true">
-            <SlidersHorizontal class="size-3.5" />{{ recognitionCopy.runtimeConfigButton }}
-          </Button>
-          <Button v-if="capabilities.canManageLocalModel" :disabled="cloudMode" @click="versionDialogOpen = true">
-            <Settings2 class="size-3.5" />{{ recognitionCopy.manageLocalButton }}
+            </div>
+          </ResponsiveDialog>
+          <template v-if="!isMobile">
+            <Button v-if="capabilities.canConfigureRuntime" variant="outline" @click="runtimeConfigDialogOpen = true">
+              <SlidersHorizontal class="size-3.5" />{{ recognitionCopy.runtimeConfigButton }}
+            </Button>
+            <Button v-if="capabilities.canManageLocalModel" :disabled="cloudMode" @click="versionDialogOpen = true">
+              <Settings2 class="size-3.5" />{{ recognitionCopy.manageLocalButton }}
+            </Button>
+          </template>
+          <Button v-else variant="outline" title="打开角色识别设置：推理配置与模型版本" @click="settingsDrawerOpen = true">
+            <Settings2 class="size-3.5" />
+            设置
           </Button>
         </div>
       </div>
@@ -310,5 +322,8 @@ const handleInferenceModeChange = (value: unknown) => {
       @changed="refreshModelStatus"
     />
     <RecognitionRuntimeConfigDialog v-if="capabilities.canConfigureRuntime" v-model:open="runtimeConfigDialogOpen" />
+
+    <!-- 移动端角色识别设置抽屉：推理配置与模型版本管理 -->
+    <RecognitionSettingsDrawer v-model:open="settingsDrawerOpen" />
   </div>
 </template>

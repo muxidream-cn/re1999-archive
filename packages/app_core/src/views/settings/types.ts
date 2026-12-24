@@ -1,6 +1,5 @@
 import { settingMeta, type SettingKey } from "@app/core/views/settings/schema"
 
-import type { LucideIcon } from "@lucide/vue"
 import type { Component } from "vue"
 
 /** 自定义值来源：提供后该字段绕过设置存储，直接读写指定数据源 */
@@ -79,7 +78,7 @@ export type SettingsSectionConfig = {
   /** 锚点 id（url ?section= 与滚动定位使用） */
   id: string
   title: string
-  icon?: LucideIcon
+  icon?: Component
   /** 是否可见（如“账户”接口未完成前先隐藏，做好后改为 true 即可） */
   visible?: boolean
   /** 通用字段列表（与 component 二选一） */

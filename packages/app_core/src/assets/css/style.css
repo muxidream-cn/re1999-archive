@@ -30,7 +30,7 @@
   --alpha: 0.85;
 }
 
-/* #region 组件透明度（仅浅色模式生效） */
+/* #region 组件透明度（仅日间模式生效） */
 /* 语义色覆盖：卡片 / 侧边栏 / 弹层的背景统一走 rgba(...) 公式，前景文字仍用独立变量保持不透明 */
 html:not(.dark) {
   --card: rgba(var(--bg-r), var(--bg-g), var(--bg-b), var(--alpha));

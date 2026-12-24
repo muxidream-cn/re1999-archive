@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ExternalLink } from "@lucide/vue"
 
+import { hasUpdater } from "@app/core/adapters/updater"
 import ThirdPartyNotices from "@app/core/views/settings/components/ThirdPartyNotices.vue"
+import UpdateSection from "@app/core/views/settings/components/UpdateSection.vue"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
 import { Separator } from "@shadcn/ui/separator"
@@ -14,6 +16,7 @@ const props = defineProps<{
 }>()
 
 const visibleLinks = computed(() => props.appInfo.links.filter((link) => !link.hide))
+const updaterAvailable = hasUpdater()
 </script>
 
 <template>
@@ -33,15 +36,21 @@ const visibleLinks = computed(() => props.appInfo.links.filter((link) => !link.h
 
     <Separator />
 
-    <!-- 外部链接：项目地址 / 网站地址 / 隐私协议，由配置驱动 -->
+    <!-- 外部链接：项目地址 / 官网 / 隐私协议，由配置驱动 -->
     <template v-for="link in visibleLinks" :key="link.label">
       <div class="flex items-center justify-between gap-6">
-        <span class="text-sm">{{ link.label }}</span>
-        <Button variant="outline" size="sm" @click="openUrl(link.url)">
+        <span class="w-40 shrink-0 text-left text-sm sm:w-56">{{ link.label }}</span>
+        <Button variant="outline" size="sm" class="shrink-0" @click="openUrl(link.url)">
           <ExternalLink class="h-4 w-4" />
           浏览器打开
         </Button>
       </div>
+      <Separator />
+    </template>
+
+    <!-- 更新设置：有更新适配器的端在关于页展示，Web 端不显示 -->
+    <template v-if="updaterAvailable">
+      <UpdateSection />
       <Separator />
     </template>
 

@@ -3,12 +3,13 @@ import { Check, CircleAlert, FolderOpen, GitBranch, Loader, Plus, RefreshCcw, Tr
 import { toast } from "vue-sonner"
 
 import { getLive2DAdapter, type GithubRepositoryInfo, type Live2DSource } from "@app/core/adapters/live2d"
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import { useLive2DSourceStore } from "@app/core/stores/useLive2DSourceStore"
 import { clearGithubListingCache } from "@app/core/utils/githubListingCache"
 import { buildLive2DModelsCacheKey } from "@app/core/utils/live2dRemoteListing"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
 import { Input } from "@shadcn/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
 
@@ -24,6 +25,16 @@ const sourceStore = useLive2DSourceStore()
 const adapter = getLive2DAdapter()
 
 const mode = ref<"list" | "add">("list")
+const { isMobile } = useDevice()
+
+/** 移动端顶栏返回：编辑新源时先回到源列表，而不是直接关闭整个抽屉 */
+const handleMobileBack = () => {
+  if (mode.value === "add") {
+    mode.value = "list"
+    return false
+  }
+  return true
+}
 const repoInput = ref("")
 const resolving = ref(false)
 const resolveError = ref("")
@@ -229,37 +240,45 @@ watch(open, (visible) => {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent
-      class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 backdrop-blur-2xl sm:max-w-[620px]"
-      @pointer-down-outside.prevent
-    >
+  <ResponsiveDialog
+    v-model:open="open"
+    :title="mode === 'add' ? '添加源' : '管理源'"
+    :description="
+      mode === 'add' ? '输入 GitHub 仓库地址，选择 live2d 角色目录或其父级目录。' : '添加、切换来源或切换分支，选择 live2d 角色目录或其父级目录。'
+    "
+    dialog-class="border-border/60 bg-card/95 backdrop-blur-2xl sm:max-w-[620px]"
+    footer-class="border-border/60 bg-card/80 border-t px-5 py-3"
+    :before-close="handleMobileBack"
+  >
+    <template #header>
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="bg-primary/15 text-primary ring-primary/25 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
             <FolderOpen class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
-            <DialogHeader class="gap-1">
-              <DialogTitle class="text-base font-semibold tracking-tight">
-                {{ mode === "add" ? "添加源" : "管理源" }}
-              </DialogTitle>
-              <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
+            <div class="flex flex-col gap-1">
+              <div class="text-base font-semibold tracking-tight">
+                {{ mode === "add" ? "添加 Github 源" : "管理 Github 源" }}
+              </div>
+              <p class="text-muted-foreground text-xs leading-relaxed">
                 {{
                   mode === "add"
-                    ? "输入 GitHub 仓库地址，选择 live2d 角色目录的父级文件夹。"
-                    : "模型源保存在当前设备本地存储中，可切换来源与分支，并按角色文件夹读取模型。"
+                    ? "输入 GitHub 仓库地址，选择 live2d 角色目录或其父级目录。"
+                    : "添加、切换来源或切换分支，选择 live2d 角色目录或其父级目录。"
                 }}
-              </DialogDescription>
-            </DialogHeader>
+              </p>
+            </div>
           </div>
         </div>
       </div>
+    </template>
 
-      <div class="flex max-h-[64vh] flex-col gap-4 overflow-y-auto px-5 py-4">
+    <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-5 py-4">
+      <div class="flex flex-col gap-4">
         <template v-if="mode === 'list'">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-muted-foreground text-xs">共保存 {{ sourceStore.sources.length }} 个模型源</p>
+            <p class="text-muted-foreground text-xs">共保存 {{ sourceStore.sources.length }} 个源</p>
             <Button size="sm" @click="startAddSource">
               <Plus class="size-3.5" />
               添加模型源
@@ -363,7 +382,7 @@ watch(open, (visible) => {
           >
             <FolderOpen class="text-muted-foreground size-6" />
             <p class="text-sm font-medium">还没有保存的模型源</p>
-            <p class="text-muted-foreground text-xs">添加一个 GitHub 仓库并选择角色父级文件夹后即可使用其中的模型。</p>
+            <p class="text-muted-foreground text-xs">添加一个 GitHub 仓库并选择角色目录或其父级目录后即可使用其中的模型。</p>
             <Button size="sm" @click="startAddSource">
               <Plus class="size-3.5" />
               添加模型源
@@ -439,23 +458,23 @@ watch(open, (visible) => {
           </template>
         </template>
       </div>
+    </div>
 
-      <DialogFooter class="border-border/60 bg-card/80 border-t px-5 py-3">
-        <template v-if="mode === 'add'">
-          <Button variant="outline" size="sm" @click="mode = 'list'">返回</Button>
-          <Button size="sm" :disabled="!resolvedRepo || !branch.trim() || !rolesPath.trim()" @click="handleSave">
-            <FolderOpen class="size-3.5" />
-            保存
-          </Button>
-        </template>
-        <template v-else>
-          <Button variant="outline" size="sm" @click="open = false">返回</Button>
-          <Button size="sm" :disabled="!pendingSwitchSource" @click="confirmUseSource">
-            <Check class="size-3.5" />
-            确认切换
-          </Button>
-        </template>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    <template #footer>
+      <template v-if="mode === 'add'">
+        <Button v-if="!isMobile" variant="outline" size="sm" @click="mode = 'list'">返回</Button>
+        <Button size="sm" :disabled="!resolvedRepo || !branch.trim() || !rolesPath.trim()" @click="handleSave">
+          <FolderOpen class="size-3.5" />
+          保存
+        </Button>
+      </template>
+      <template v-else>
+        <Button v-if="!isMobile" variant="outline" size="sm" @click="open = false">返回</Button>
+        <Button size="sm" :disabled="!pendingSwitchSource" @click="confirmUseSource">
+          <Check class="size-3.5" />
+          确认切换
+        </Button>
+      </template>
+    </template>
+  </ResponsiveDialog>
 </template>

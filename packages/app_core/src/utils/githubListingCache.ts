@@ -1,11 +1,11 @@
 /**
  * GitHub 仓库列表类数据（角色目录、Release 列表等）的本地持久化缓存
- * - 默认缓存 1 天，读取不触发任何网络请求；只有用户显式刷新时才重新请求并覆盖
+ * - 默认缓存 1 个月，读取不触发任何网络请求；只有用户显式刷新时才重新请求并覆盖
  * - 后续新增其他 GitHub 仓库列表时，按 `namespace + owner + repo + reference + path` 组键即可复用
  */
 
-/** 默认缓存有效期：1 天 */
-export const GITHUB_LISTING_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+/** 默认缓存有效期：1 个月（30 天） */
+export const GITHUB_LISTING_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 const STORAGE_PREFIX = "re1999:github-listing-cache:v1:"
 

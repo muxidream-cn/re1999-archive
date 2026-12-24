@@ -87,6 +87,9 @@ let revokeAssets: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
 let cancelPendingInit: (() => void) | null = null
 let modelCanvasSize = { width: 0, height: 0 }
+/** 拖动产生的偏移（相对舞台中心），窗口尺寸变化时保留当前位置 */
+let panOffsetX = 0
+let panOffsetY = 0
 let dragPointerId: number | null = null
 let dragStartClientX = 0
 let dragStartClientY = 0
@@ -143,7 +146,8 @@ const fitSprite = () => {
   const height = Math.max(container.clientHeight, 1)
   app.renderer.resize(width, height)
   applySpriteScale()
-  sprite.position.set(width / 2, height / 2)
+  // 保留拖动偏移，窗口尺寸变化时不把立绘重置回舞台中心
+  sprite.position.set(width / 2 + panOffsetX, height / 2 + panOffsetY)
 }
 
 /**
@@ -163,6 +167,8 @@ const zoomOut = () => setZoom(zoom.value / ZOOM_FACTOR)
 /** 恢复自适应缩放并重新居中 */
 const resetZoom = () => {
   zoom.value = 1
+  panOffsetX = 0
+  panOffsetY = 0
   applySpriteScale()
   const container = containerRef.value
   if (container && sprite) {
@@ -358,6 +364,8 @@ const onPointerMove = (event: PointerEvent) => {
   dragLastClientY = event.clientY
   sprite.position.x += deltaX
   sprite.position.y += deltaY
+  panOffsetX += deltaX
+  panOffsetY += deltaY
 }
 
 /**
@@ -548,11 +556,13 @@ const initStage = async (session: number): Promise<void> => {
   }
 }
 
-/** 销毁旧实例并按当前 props 重新加载模型 */
+/** 销毁旧实例并按当前 props 重载模型 */
 const restart = () => {
   sessionSeed += 1
   const session = sessionSeed
   zoom.value = 1
+  panOffsetX = 0
+  panOffsetY = 0
   disposeRuntime()
   void initStage(session)
 }
@@ -616,7 +626,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative h-full min-h-0 w-full overflow-hidden" @wheel="onWheel">
+  <div class="relative h-full min-h-0 w-full overflow-hidden" data-swipe-ignore @wheel="onWheel">
     <div
       ref="containerRef"
       class="h-full w-full touch-none select-none"
@@ -630,7 +640,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="status === 'ready' && chrome"
-      class="bg-card/80 border-border/60 absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-bl-xl border border-t-0 border-r-0 p-1 shadow-[0_10px_30px_-18px_rgba(99,102,241,0.9)] backdrop-blur-xl"
+      class="bg-card/80 border-border/60 absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-bl-xl border border-t-0 border-r-0 p-1 backdrop-blur-xl"
     >
       <Button variant="ghost" size="icon-sm" aria-label="缩小立绘" title="缩小" @click="zoomOut">
         <ZoomOut class="size-3.5" />
@@ -669,7 +679,7 @@ onBeforeUnmount(() => {
       <p class="max-w-md text-xs leading-relaxed break-words text-rose-100/70">{{ errorMessage }}</p>
       <Button variant="outline" size="sm" @click="restart">
         <RefreshCcw class="size-4" />
-        重新加载
+        重载
       </Button>
     </div>
   </div>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ExternalLink, Eye, EyeOff, KeyRound, Trash2 } from "@lucide/vue"
+import { ChevronRight, ExternalLink, Eye, EyeOff, KeyRound, Trash2 } from "@lucide/vue"
 
 import { openUrl } from "@app/core/adapters/utils"
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
 import useSettings from "@app/core/hooks/useSettings"
 import { Button } from "@shadcn/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
 import { Input } from "@shadcn/ui/input"
 import { Label } from "@shadcn/ui/label"
 
@@ -19,9 +19,6 @@ const githubToken = computed({
   set: (value: string) => settings.setValue("general.githubToken", value),
 })
 const configured = computed(() => githubToken.value.trim().length > 0)
-const statusText = computed(() =>
-  configured.value ? "已配置，对 GitHub API 的请求会携带该 Token（每小时 5000 次）" : "未配置，GitHub API 以匿名方式访问（每小时 60 次）"
-)
 
 /** 清空本地保存的 Token */
 const clearToken = () => {
@@ -35,32 +32,40 @@ const openGithubTokens = () => {
 </script>
 
 <template>
-  <div class="flex items-center justify-between gap-6 py-4">
-    <div class="flex min-w-0 flex-col gap-1">
-      <Label class="text-sm">GitHub Token</Label>
-      <p class="text-muted-foreground text-xs">{{ statusText }}</p>
-    </div>
-    <Button variant="outline" size="sm" class="shrink-0" @click="open = true">
-      <KeyRound class="size-3.5" />
-      {{ configured ? "修改" : "设置" }}
-    </Button>
-  </div>
+  <button
+    type="button"
+    class="hover:bg-muted/40 flex w-full items-center justify-between gap-6 py-4 text-left transition-colors"
+    @click="open = true"
+  >
+    <span class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+      <span class="w-40 shrink-0 text-sm sm:w-56">GitHub Token</span>
+      <span class="text-muted-foreground text-xs">用于提高 GitHub API 请求额度</span>
+    </span>
+    <ChevronRight class="text-muted-foreground size-4 shrink-0" />
+  </button>
 
-  <Dialog v-model:open="open">
-    <DialogContent class="sm:max-w-[560px]">
-      <DialogHeader>
-        <DialogTitle class="flex items-center gap-2 text-base font-semibold tracking-tight">
+  <ResponsiveDialog
+    v-model:open="open"
+    title="GitHub Token"
+    description="用于本地的 GitHub API 请求，Token 仅保存在当前设备本地。建议只授予公开仓库只读权限，不要填写带写权限的 Token。"
+    dialog-class="sm:max-w-[560px]"
+  >
+    <template #header>
+      <div class="flex flex-col gap-1.5 border-b p-4 text-left">
+        <div class="flex items-center gap-2 text-base font-semibold tracking-tight">
           <span class="bg-primary/15 text-primary ring-primary/25 flex size-8 shrink-0 items-center justify-center rounded-lg ring-1">
             <KeyRound class="size-4" />
           </span>
           GitHub Token
-        </DialogTitle>
-        <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
+        </div>
+        <p class="text-muted-foreground text-xs leading-relaxed">
           用于本地的 GitHub API 请求，如Live2D下载列表/角色识别仓库配置清单的请求。匿名访问 GitHub API 每小时仅 60 次，填写个人访问令牌后提升至每小时
           5000 次；Token 仅保存在当前设备本地。建议只授予公开仓库只读权限，不要填写带写权限的 Token。
-        </DialogDescription>
-      </DialogHeader>
+        </p>
+      </div>
+    </template>
 
+    <div class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto p-4">
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-2">
           <Label class="text-sm" for="general-github-token">Personal access token</Label>
@@ -121,6 +126,6 @@ const openGithubTokens = () => {
           </p>
         </div>
       </div>
-    </DialogContent>
-  </Dialog>
+    </div>
+  </ResponsiveDialog>
 </template>

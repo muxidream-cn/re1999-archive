@@ -40,8 +40,9 @@ const showPager = computed(() => paginated.value && props.pageCount > 1)
   <div class="bg-card flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
     <!-- 总数 -->
     <p class="text-muted-foreground text-xs">
-      共 <span class="text-foreground font-medium">{{ filteredCount }}</span> 个角色
-      <span v-if="hasActiveFilter">（已筛选，全部 {{ allCount }} 个）</span>
+      <span v-if="hasActiveFilter"
+        >已筛选 <span class="text-foreground font-medium">{{ filteredCount }} / </span></span
+      ><span v-else>共 </span> <span class="text-foreground font-medium">{{ allCount }}</span> 条
     </p>
 
     <Pagination

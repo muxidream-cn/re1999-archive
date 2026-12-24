@@ -24,6 +24,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5172,
+      strictPort: true,
       host: tauriDevHost || "0.0.0.0",
       hmr: tauriDevHost ? { protocol: "ws", host: tauriDevHost, port: 5173 } : undefined,
       proxy: { [env.VITE_APP_BASE_API]: { target: `http://${tauriDevHost || "localhost"}:1999`, changeOrigin: true } },

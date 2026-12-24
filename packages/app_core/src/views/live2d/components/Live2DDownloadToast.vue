@@ -60,7 +60,7 @@ const openDetail = () => {
 <template>
   <div
     v-if="job"
-    class="bg-card/95 text-card-foreground border-border/70 relative w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border shadow-[0_18px_55px_-22px_rgba(99,102,241,0.85)] backdrop-blur-2xl"
+    class="bg-card/95 text-card-foreground border-border/70 relative w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border backdrop-blur-2xl"
   >
     <div class="from-primary/18 pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b via-transparent to-transparent" />
     <button

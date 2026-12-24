@@ -9,12 +9,12 @@ import useDevice from "@app/core/hooks/useDevice"
 import useSettings from "@app/core/hooks/useSettings"
 import { resetLive2DResourcePath } from "@app/core/utils/live2dSettings"
 import { resetRecognitionResourcePath } from "@app/core/utils/recognitionSettings"
+import SettingsSelectField from "@app/core/views/settings/components/SettingsSelectField.vue"
 import { settingMeta, type SettingApplyMode, type SettingKey } from "@app/core/views/settings/schema"
 import { applyFieldChange, type SettingsFieldConfig } from "@app/core/views/settings/types"
 import { Button } from "@shadcn/ui/button"
 import { Input } from "@shadcn/ui/input"
 import { Label } from "@shadcn/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@shadcn/ui/select"
 import { Slider } from "@shadcn/ui/slider"
 import { Switch } from "@shadcn/ui/switch"
 
@@ -220,49 +220,55 @@ const onSliderChange = (v: number[] | undefined) => {
 </script>
 
 <template>
-  <div class="flex items-center justify-between gap-6" :class="field.type === 'path' ? 'py-4' : 'py-4 first:pt-0 last:pb-0'">
+  <SettingsSelectField
+    v-if="field.type === 'select'"
+    v-model="value"
+    :label="field.label"
+    :description="field.description"
+    :options="field.options"
+    :disabled="field.disabled"
+  />
+  <div v-else class="flex items-center justify-between gap-6" :class="field.type === 'path' ? 'py-4' : 'py-4 first:pt-0 last:pb-0'">
     <!-- 左侧：标题与状态提示；description 仅作为悬浮说明，不占用版面 -->
-    <div class="flex min-w-10 flex-col gap-1">
-      <Label class="text-sm" :title="field.description">{{ field.label }}</Label>
+    <div class="flex min-w-0 flex-1 flex-col gap-1 text-left">
+      <Label class="w-40 shrink-0 text-sm sm:w-56" :title="field.description">{{ field.label }}</Label>
       <p
         v-if="field.type === 'path'"
-        class="text-muted-foreground max-w-[60vw] cursor-text font-mono text-xs break-all select-text"
+        class="text-muted-foreground cursor-text font-mono text-xs break-all select-text"
         :title="typeof value === 'string' ? value : undefined"
       >
-        <span>当前路径：</span>{{ typeof value === "string" && value ? value : "未设置" }}
+        {{ typeof value === "string" && value ? value : "未设置" }}
       </p>
       <p v-if="applyHint || actionHint || fieldHint" class="text-muted-foreground/70 text-xs">{{ applyHint }}{{ actionHint }}{{ fieldHint }}</p>
     </div>
 
-    <!-- 右侧：控件 -->
-    <div class="flex shrink-0 items-center gap-2">
+    <!-- 右侧：控件；滑块与输入框允许随剩余宽度收缩，避免窄屏溢出容器 -->
+    <div
+      class="flex items-center gap-2"
+      :class="
+        field.type === 'slider'
+          ? 'max-w-64 min-w-0 flex-1 justify-end'
+          : field.type === 'input'
+            ? 'w-64 max-w-[calc(100%_-_11.5rem)] min-w-0 shrink justify-end'
+            : 'shrink-0'
+      "
+    >
       <Button v-if="canRestart" variant="outline" size="sm" :disabled="restarting" @click="restartApp">
         {{ restarting ? "重启中..." : "重启应用" }}
       </Button>
 
       <Switch v-if="isBoolean(field)" v-model="value" :disabled="field.disabled" />
 
-      <Select v-else-if="field.type === 'select'" v-model="value" :disabled="field.disabled">
-        <SelectTrigger class="w-40">
-          <SelectValue placeholder="请选择" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem v-for="option in field.options" :key="option.value" :value="option.value" :disabled="option.disabled">
-            {{ option.label }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-
       <Input
         v-else-if="field.type === 'input'"
         v-model="value"
-        class="w-64"
+        class="w-full min-w-0"
         type="text"
         :placeholder="field.placeholder"
         :disabled="field.disabled"
       />
 
-      <div v-else-if="field.type === 'path'" class="flex items-center gap-2">
+      <div v-else-if="field.type === 'path'" class="flex shrink-0 items-center gap-2">
         <Button
           variant="outline"
           size="sm"
@@ -320,7 +326,7 @@ const onSliderChange = (v: number[] | undefined) => {
         />
       </div>
 
-      <div v-else-if="field.type === 'slider'" class="flex w-64 items-center gap-3">
+      <div v-else-if="field.type === 'slider'" class="flex w-full min-w-0 items-center gap-3">
         <Slider :model-value="[value]" :min="field.min" :max="field.max" :step="field.step" class="flex-1" @update:model-value="onSliderChange" />
         <span class="text-muted-foreground w-12 text-right text-xs tabular-nums">
           {{ field.format ? field.format(value) : value }}

@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { ScanFace, Settings2, SlidersHorizontal } from "@lucide/vue"
+import { ChevronRight } from "@lucide/vue"
 
 import { getRecognitionAdapter, resolveRecognitionCapabilities, type RecognitionModelStatus } from "@app/core/adapters/recognition"
 import useSettings from "@app/core/hooks/useSettings"
 import RecognitionRuntimeConfigDialog from "@app/core/views/recognition/components/RecognitionRuntimeConfigDialog.vue"
 import RecognitionVersionManagerDialog from "@app/core/views/recognition/components/RecognitionVersionManagerDialog.vue"
 import { recognitionCopy } from "@app/core/views/recognition/recognitionCopy"
-import { Button } from "@shadcn/ui/button"
-import { Label } from "@shadcn/ui/label"
 
 const settings = useSettings()
 const adapter = getRecognitionAdapter()
@@ -76,25 +74,30 @@ const summary = computed(() => {
 
 <template>
   <div class="divide-y">
-    <div class="flex items-center justify-between gap-6 py-4">
-      <div class="flex min-w-0 flex-col gap-1">
-        <Label class="flex items-center gap-1.5 text-sm" title="管理角色识别模型版本">
-          <ScanFace class="text-primary size-3.5" />
-          模型版本
-        </Label>
-        <p class="text-muted-foreground text-xs">{{ summary }}</p>
-      </div>
-      <div class="flex shrink-0 items-center gap-2">
-        <Button v-if="capabilities.canConfigureRuntime" variant="outline" size="sm" @click="runtimeConfigOpen = true">
-          <SlidersHorizontal class="size-3.5" />
-          {{ recognitionCopy.runtimeConfigButton }}
-        </Button>
-        <Button variant="outline" size="sm" :disabled="!capabilities.canManageLocalModel" @click="open = true">
-          <Settings2 class="size-3.5" />
-          {{ recognitionCopy.manageLocalButton }}
-        </Button>
-      </div>
-    </div>
+    <button
+      v-if="capabilities.canConfigureRuntime"
+      type="button"
+      class="hover:bg-muted/40 -mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-4 rounded-md px-2 py-4 text-left transition-colors"
+      @click="runtimeConfigOpen = true"
+    >
+      <span class="flex min-w-0 flex-1 flex-col gap-1">
+        <span class="text-sm font-medium">{{ recognitionCopy.runtimeConfigButton }}</span>
+        <span class="text-muted-foreground text-xs leading-relaxed">调整线程数、Top-K 候选数与差异度阈值</span>
+      </span>
+      <ChevronRight class="text-muted-foreground size-4 shrink-0" />
+    </button>
+    <button
+      type="button"
+      class="hover:bg-muted/40 -mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-4 rounded-md px-2 py-4 text-left transition-colors disabled:pointer-events-none disabled:opacity-50"
+      :disabled="!capabilities.canManageLocalModel"
+      @click="open = true"
+    >
+      <span class="flex min-w-0 flex-1 flex-col gap-1">
+        <span class="text-sm font-medium">模型版本</span>
+        <span class="text-muted-foreground text-xs leading-relaxed">{{ summary }}</span>
+      </span>
+      <ChevronRight class="text-muted-foreground size-4 shrink-0" />
+    </button>
   </div>
 
   <RecognitionVersionManagerDialog v-model:open="open" @changed="loadStatus" />

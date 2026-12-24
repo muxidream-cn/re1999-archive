@@ -239,7 +239,7 @@ const writeLocalLibrary = async (rawFiles: RawImportFile[], importSource: string
     if (handle) await putLocalDirectoryHandle(handle)
     else await deleteLocalDirectoryHandle()
   } catch (error) {
-    console.warn("保存本地目录句柄失败，重新加载需重新选择目录:", error)
+    console.warn("保存本地目录句柄失败，重载需重新选择目录:", error)
     await deleteLocalDirectoryHandle().catch(() => undefined)
   }
   return WEB_LOCAL_LIVE2D_ROOT
@@ -258,7 +258,7 @@ const importFromHandle = async (handle: DirectoryHandleLike): Promise<string> =>
 
 /**
  * 让用户选择本地目录并导入到浏览器本地库
- * - 优先使用 File System Access API 以持久化目录句柄，支持后续「重新加载」同一目录
+ * - 优先使用 File System Access API 以持久化目录句柄，支持后续「重载」同一目录
  * - 不可用时回退到 webkitdirectory input；此时无法自动重读原目录
  * - 仅收集模型相关文件，忽略隐藏文件与 __MACOSX；导入前清空旧的本地库
  * @returns 固定根标识 `web-local://live2d`；用户取消时返回 null

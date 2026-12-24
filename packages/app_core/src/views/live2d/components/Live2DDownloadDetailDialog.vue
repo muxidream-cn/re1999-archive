@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { Check, CircleAlert, Clock, Download, FileText, Loader, RefreshCcw, RotateCcw, Square } from "@lucide/vue"
 
+import ResponsiveDialog from "@app/core/components/custom/dialog/ResponsiveDialog.vue"
+import useDevice from "@app/core/hooks/useDevice"
 import { useLive2DDownloadStore } from "@app/core/stores/useLive2DDownloadStore"
 import { formatLive2DBytes, getLive2DDownloadPercent, getLive2DDownloadStatusLabel } from "@app/core/utils/live2dDownload"
 import { Alert, AlertDescription, AlertTitle } from "@shadcn/ui/alert"
 import { Badge } from "@shadcn/ui/badge"
 import { Button } from "@shadcn/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@shadcn/ui/dialog"
 import { ScrollArea } from "@shadcn/ui/scroll-area"
 
 import type { Live2DDownloadFileState } from "@app/core/adapters/live2d"
 
 const store = useLive2DDownloadStore()
+const { isMobile } = useDevice()
 
 const loadingDetail = ref(false)
 const detailError = ref("")
@@ -126,11 +128,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent
-      class="border-border/60 bg-card/95 max-h-[88vh] gap-0 overflow-hidden p-0 shadow-[0_28px_90px_-36px_rgba(99,102,241,0.75)] backdrop-blur-2xl sm:max-w-[700px]"
-      @pointer-down-outside.prevent
-    >
+  <ResponsiveDialog
+    v-model:open="open"
+    :title="job?.modelPath ?? '下载任务详情'"
+    description="后台任务逐文件进度、失败原因与断点续传状态；关闭未完成任务前会确认是否停止并清理。"
+    dialog-class="border-border/60 bg-card/95 backdrop-blur-2xl sm:max-w-[700px]"
+    footer-class="border-border/60 bg-card/80 flex-wrap border-t px-5 py-3"
+    persistent
+  >
+    <template #header>
       <div class="border-border/60 from-primary/15 via-card/90 to-card/95 relative border-b bg-gradient-to-br px-5 py-4">
         <div class="flex items-start gap-3 text-left">
           <div class="flex size-10 shrink-0 items-center justify-center rounded-xl ring-1" :class="statusTone">
@@ -140,25 +146,27 @@ onBeforeUnmount(() => {
             <CircleAlert v-else class="size-5" />
           </div>
           <div class="min-w-0 flex-1">
-            <DialogHeader class="gap-1">
+            <div class="flex flex-col gap-1">
               <div class="flex flex-wrap items-center gap-2">
-                <DialogTitle class="truncate font-mono text-sm font-semibold tracking-tight">
+                <span class="truncate font-mono text-sm font-semibold tracking-tight">
                   {{ job?.modelPath ?? "下载任务详情" }}
-                </DialogTitle>
+                </span>
                 <Badge v-if="job" variant="outline" class="h-5 border-current px-1.5 text-[10px]" :class="statusTone">
                   {{ getLive2DDownloadStatusLabel(job.status) }}
                 </Badge>
                 <Loader v-if="loadingDetail" class="text-muted-foreground size-3.5 animate-spin" />
               </div>
-              <DialogDescription class="text-muted-foreground text-xs leading-relaxed">
+              <p class="text-muted-foreground text-xs leading-relaxed">
                 后台任务逐文件进度、失败原因与断点续传状态；关闭未完成任务前会确认是否停止并清理。
-              </DialogDescription>
-            </DialogHeader>
+              </p>
+            </div>
           </div>
         </div>
       </div>
+    </template>
 
-      <div v-if="job" class="flex max-h-[64vh] flex-col gap-3 overflow-y-auto px-5 py-4">
+    <div v-if="job" class="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-5 py-4">
+      <div class="flex flex-col gap-3">
         <div class="border-border/60 bg-muted/20 flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-left text-[11px]">
           <p class="text-muted-foreground truncate font-mono" :title="`${job.source.owner}/${job.source.repo}@${job.source.branch}`">
             来源：{{ job.source.owner }}/{{ job.source.repo }} · {{ job.source.branch }} · {{ job.source.rolesPath }}
@@ -237,27 +245,27 @@ onBeforeUnmount(() => {
           </div>
         </ScrollArea>
       </div>
+    </div>
 
-      <DialogFooter class="border-border/60 bg-card/80 border-t px-5 py-3">
-        <Button
-          v-if="canCleanup"
-          variant="outline"
-          size="sm"
-          class="text-destructive border-destructive/30 hover:text-destructive"
-          :disabled="Boolean(store.cancellingJobId)"
-          @click="store.requestStopJob(job!.id)"
-        >
-          <Square class="size-3.5" />
-          停止并清除
-        </Button>
-        <div class="flex-1" />
-        <Button variant="outline" size="sm" @click="store.requestCloseDetail()">关闭</Button>
-        <Button v-if="job && canRetry" size="sm" :disabled="resuming" @click="retryJob">
-          <Loader v-if="resuming" class="size-3.5 animate-spin" />
-          <RotateCcw v-else class="size-3.5" />
-          {{ job.status === "interrupted" ? "继续下载" : "重试未完成项" }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    <template #footer>
+      <Button
+        v-if="canCleanup"
+        variant="outline"
+        size="sm"
+        class="text-destructive border-destructive/30 hover:text-destructive"
+        :disabled="Boolean(store.cancellingJobId)"
+        @click="store.requestStopJob(job!.id)"
+      >
+        <Square class="size-3.5" />
+        停止并清除
+      </Button>
+      <div class="flex-1" />
+      <Button v-if="!isMobile" variant="outline" size="sm" @click="store.requestCloseDetail()">关闭</Button>
+      <Button v-if="job && canRetry" size="sm" :disabled="resuming" @click="retryJob">
+        <Loader v-if="resuming" class="size-3.5 animate-spin" />
+        <RotateCcw v-else class="size-3.5" />
+        {{ job.status === "interrupted" ? "继续下载" : "重试未完成项" }}
+      </Button>
+    </template>
+  </ResponsiveDialog>
 </template>
