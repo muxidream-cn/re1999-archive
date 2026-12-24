@@ -135,6 +135,21 @@ const sharedPublicPlugin = (): Plugin => {
   }
 }
 
+/**
+ * 创建不向 index.html 注入 sprite 的 SVG 图标插件
+ * 插件 1.7.0 默认通过 transformIndexHtml 把整份 sprite 内联到构建产物的 index.html（inject 不支持 false），
+ * 这里移除该钩子，改由各端入口 main.ts 导入 "virtual:svg-icons/register" 在运行时插入 body
+ * @returns 仅提供虚拟模块的 SVG 图标插件
+ */
+const createSvgIconsPluginWithoutHtmlInject = (): Plugin => {
+  const plugin = createSvgIconsPlugin({
+    iconDirs: [path.resolve(fileURLToPath(new URL("../shared-assets/icons", import.meta.url)))],
+    symbolId: "icon-[dir]-[name]",
+  })
+  plugin.transformIndexHtml = undefined
+  return plugin
+}
+
 export const sharedConfig = defineConfig({
   server: {
     watch: {
@@ -183,10 +198,7 @@ export const sharedConfig = defineConfig({
       autoInstall: true,
       compiler: "vue3",
     }),
-    createSvgIconsPlugin({
-      iconDirs: [path.resolve(fileURLToPath(new URL("../shared-assets/icons", import.meta.url)))],
-      symbolId: "icon-[dir]-[name]",
-    }),
+    createSvgIconsPluginWithoutHtmlInject(),
     tailwindcss(),
   ],
   //部署在主路径使用base:“/”(默认状态)，部署在子路径则使用base:“/ProjectName/”

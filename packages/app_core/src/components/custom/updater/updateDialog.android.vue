@@ -44,16 +44,16 @@ const {
         <div><span class="text-sm">发布时间：</span>{{ dayjs(updateInfo.pub_date).format("YY-MM-DD HH:mm:ss") }}</div>
         <div><span class="text-sm">包体大小：</span>{{ formatByte(updateInfo.size, "MB") }}</div>
       </DialogDescription>
-      <div class="grid gap-2">
+      <div class="grid min-w-0 gap-2">
         <!-- 系统下载未暴露分片进度，用文字态避免一直显示 0% -->
         <div v-if="updateStatus === UpdateStatus.downloading">
           <DialogDescription aria-live="polite">正在下载并校验更新安装包…</DialogDescription>
         </div>
-        <ScrollArea class="max-h-20">
+        <ScrollArea class="max-h-20 min-w-0">
           <DialogDescription class="text-sm">更新说明：</DialogDescription>
           <DialogDescription v-if="updateInfo.force_update" class="text-amber-300">* 本次更新为强制更新</DialogDescription>
           <DialogDescription
-            ><div class="whitespace-pre">{{ updateInfo.notes.replace(/\\n/g, "\n") }}</div></DialogDescription
+            ><div class="break-words whitespace-pre-wrap">{{ updateInfo.notes.replace(/\\n/g, "\n") }}</div></DialogDescription
           >
         </ScrollArea>
       </div>

@@ -68,6 +68,7 @@ const loadCacheUsage = async () => {
 }
 
 const currentUsage = computed<Live2DCacheUsage | null>(() => cacheUsage.value.find((entry) => entry.root === sourceRoot.value) ?? null)
+const hasRemoteCache = computed(() => (currentUsage.value?.bytes ?? 0) > 0)
 const totalRemoteBytes = computed(() =>
   cacheUsage.value.filter((entry) => entry.root !== WEB_LOCAL_LIVE2D_ROOT).reduce((sum, entry) => sum + entry.bytes, 0)
 )
@@ -189,7 +190,7 @@ onMounted(() => {
             variant="outline"
             size="sm"
             class="text-destructive hover:text-destructive"
-            :disabled="!currentSource || clearingRemote"
+            :disabled="!currentSource || !hasRemoteCache || clearingRemote"
             title="清除当前模型源在本地下载的模型缓存（不影响远程列表缓存）"
             @click="remoteClearConfirm = true"
           >

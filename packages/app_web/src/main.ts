@@ -1,3 +1,5 @@
+import "virtual:svg-icons/register"
+
 import App from "@app/core/App.vue"
 import pinia from "@app/core/stores"
 import { MotionPlugin } from "@vueuse/motion"
