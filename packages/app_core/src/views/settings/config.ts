@@ -12,7 +12,7 @@ import { settingMeta } from "@app/core/views/settings/schema.js"
 
 import AboutSection from "./components/AboutSection.vue"
 import AnnouncementSection from "./components/AnnouncementSection.vue"
-import GithubTokenSettings from "./components/GithubTokenSettings.vue"
+import GithubSettings from "./components/GithubSettings.vue"
 import Live2DSettingsSources from "./components/Live2DSettingsSources.vue"
 import RecognitionSettingsPanel from "./components/RecognitionSettingsPanel.vue"
 import UpdateSection from "./components/UpdateSection.vue"
@@ -118,8 +118,8 @@ export const getSettingsSections = (): SettingsSectionConfig[] => {
           }),
         },
       ],
-      // GitHub Token 由 Live2D 远程资源与角色识别共用，所有端统一展示
-      component: GithubTokenSettings,
+      // GitHub Token 与 GitHub 代理由 Live2D 远程资源与角色识别共用，所有端统一展示
+      component: GithubSettings,
     },
     {
       id: "live2d",

@@ -11,6 +11,7 @@ import {
   type RecognitionScanResult,
   type RecognitionVersionList,
 } from "@app/core/adapters/recognition"
+import { getGithubProxySetting } from "@app/core/utils/githubProxy"
 import { getGithubTokenSetting } from "@app/core/utils/githubToken"
 import { convertFileSrc, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
@@ -208,13 +209,14 @@ export const createAndroidRecognitionAdapter = (): RecognitionAdapter => ({
   localMaxImageMb: 10,
   cloudMaxImageMb: 10,
   getModelStatus: () => invoke<RecognitionModelStatus>("get_recognition_model_status"),
-  installModel: () => invoke<RecognitionModelStatus>("install_recognition_models"),
+  installModel: () => invoke<RecognitionModelStatus>("install_recognition_models", { proxy: getGithubProxySetting() }),
   listVersions: (options) =>
     invoke<RecognitionVersionList>("list_recognition_versions", {
       refresh: options?.refresh ?? false,
       token: getGithubTokenSetting(),
+      proxy: getGithubProxySetting(),
     }),
-  applyVersion: (version) => invoke<RecognitionModelStatus>("apply_recognition_version", { version }),
+  applyVersion: (version) => invoke<RecognitionModelStatus>("apply_recognition_version", { version, proxy: getGithubProxySetting() }),
   removeVersion: (version) => invoke<RecognitionModelStatus>("remove_recognition_version", { version }),
   cancelInstall: () => invoke<void>("cancel_recognition_model_install"),
   removeModel: () => invoke<RecognitionModelStatus>("remove_recognition_models"),

@@ -1,3 +1,4 @@
+import { applyGithubProxyUrl, getGithubProxySetting } from "@app/core/utils/githubProxy"
 import { getGithubTokenSetting } from "@app/core/utils/githubToken"
 
 import { remoteListingCache } from "./storage"
@@ -167,7 +168,7 @@ const describeGithubStatus = (status: number, action: string): string => {
 const fetchGithubJson = async (url: string, action: string): Promise<unknown> => {
   let response: Response
   try {
-    response = await fetch(url, { headers: githubApiHeaders() })
+    response = await fetch(applyGithubProxyUrl(url), { headers: githubApiHeaders() })
   } catch (error) {
     throw new Error(`${action}失败：网络请求异常（${error instanceof Error ? error.message : String(error)}）`)
   }
@@ -188,7 +189,7 @@ const checkGithubFileExists = async (source: Extract<RemoteLive2DSource, { kind:
   const action = `检查 GitHub 模型目录 ${path}`
   let response: Response
   try {
-    response = await fetch(githubContentsUrl(source, path), { headers: githubApiHeaders() })
+    response = await fetch(applyGithubProxyUrl(githubContentsUrl(source, path)), { headers: githubApiHeaders() })
   } catch (error) {
     throw new Error(`${action}失败：网络请求异常（${error instanceof Error ? error.message : String(error)}）`)
   }
@@ -686,7 +687,8 @@ const fetchRemoteBytes = async (url: string, relativePath: string): Promise<Uint
 }
 
 /**
- * 读取远程来源中的模型文件：jsDelivr 优先，失败回退 raw.githubusercontent.com
+ * 读取远程来源中的模型文件：默认 jsDelivr 优先、失败回退 raw.githubusercontent.com；
+ * 开启 GitHub 代理时优先走代理后的 raw.githubusercontent.com，失败再回退 jsDelivr
  * @param source 已分类的远程来源
  * @param relativePath 已规范化的相对路径
  */
@@ -699,6 +701,22 @@ export const readRemoteFile = async (source: RemoteLive2DSource, relativePath: s
   const encodedPath = encodePathSegments(repoFilePath)
   const jsdelivrUrl = `${GITHUB_CDN_BASE}/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}@${encodeURIComponent(source.branch)}/${encodedPath}`
   const rawUrl = `${GITHUB_RAW_BASE}/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}/${encodeURIComponent(source.branch)}/${encodedPath}`
+  const proxyPrefix = getGithubProxySetting()
+  // 开启 GitHub 代理时优先走代理 Raw 地址，避免 jsDelivr 在部分网络下不可用；未开启时保持 jsDelivr 优先
+  if (proxyPrefix) {
+    const proxiedRawUrl = applyGithubProxyUrl(rawUrl, proxyPrefix)
+    try {
+      return await fetchRemoteBytes(proxiedRawUrl, relativePath)
+    } catch (rawError) {
+      try {
+        return await fetchRemoteBytes(jsdelivrUrl, relativePath)
+      } catch (cdnError) {
+        const rawMessage = rawError instanceof Error ? rawError.message : String(rawError)
+        const cdnMessage = cdnError instanceof Error ? cdnError.message : String(cdnError)
+        throw new Error(`${rawMessage}（jsDelivr：${cdnMessage}）`)
+      }
+    }
+  }
   try {
     return await fetchRemoteBytes(jsdelivrUrl, relativePath)
   } catch (cdnError) {

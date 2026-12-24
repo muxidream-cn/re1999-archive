@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 
+use crate::github_proxy::{apply as apply_github_proxy, normalize_proxy};
 use crate::recognition::config::{
     is_valid_version_name, manifest_url, version_manifest_url, MANIFEST_FILE_NAME,
     RECOGNITION_DIR_NAME,
@@ -483,9 +484,11 @@ async fn settle_install_result(
 pub async fn install_from_remote(
     app: AppHandle,
     manager: &RecognitionManager,
+    proxy: Option<String>,
 ) -> Result<RecognitionModelStatus, String> {
+    let proxy = normalize_proxy(proxy);
     let cancel = manager.begin_install()?;
-    let result = do_install_remote(&app, manager, &cancel).await;
+    let result = do_install_remote(&app, manager, &cancel, proxy.as_deref()).await;
     settle_install_result(&app, manager, result, &cancel).await
 }
 
@@ -493,6 +496,7 @@ async fn do_install_remote(
     app: &AppHandle,
     manager: &RecognitionManager,
     cancel: &AtomicBool,
+    proxy: Option<&str>,
 ) -> Result<(), String> {
     let url = manifest_url();
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -502,13 +506,13 @@ async fn do_install_remote(
         );
     }
     let client = build_client()?;
-    let (manifest, manifest_raw) = fetch_manifest(&client, &url, None).await?;
+    let (manifest, manifest_raw) = fetch_manifest(&client, &url, None, proxy).await?;
     let _ = manifest_raw;
     if cancel.load(Ordering::SeqCst) {
         return Err(CANCELLED_MESSAGE.to_string());
     }
     let root = manager.resource_root(app)?;
-    do_install_manifest(app, manager, cancel, &url, manifest, &root).await
+    do_install_manifest(app, manager, cancel, &url, manifest, &root, proxy).await
 }
 
 /// 获取并解析、校验清单
@@ -516,13 +520,15 @@ async fn fetch_manifest(
     client: &Client,
     url: &str,
     version_label: Option<&str>,
+    proxy: Option<&str>,
 ) -> Result<(ModelManifest, String), String> {
     let context = match version_label {
         Some(version) => format!("版本 {version} 的模型清单"),
         None => "模型包清单".to_string(),
     };
+    let request_url = apply_github_proxy(url, proxy);
     let response = client
-        .get(url)
+        .get(&request_url)
         .send()
         .await
         .map_err(|e| format!("获取{context}失败：{e}"))?;
@@ -547,6 +553,7 @@ pub async fn apply_version(
     app: AppHandle,
     manager: &RecognitionManager,
     version: &str,
+    proxy: Option<String>,
 ) -> Result<RecognitionModelStatus, String> {
     let version = version.trim().to_string();
     if !is_valid_version_name(&version) {
@@ -566,8 +573,9 @@ pub async fn apply_version(
         }
     }
 
+    let proxy = normalize_proxy(proxy);
     let cancel = manager.begin_install()?;
-    let result = do_apply_version(&app, manager, &cancel, &version, &root).await;
+    let result = do_apply_version(&app, manager, &cancel, &version, &root, proxy.as_deref()).await;
     settle_install_result(&app, manager, result, &cancel).await
 }
 
@@ -577,6 +585,7 @@ async fn do_apply_version(
     cancel: &AtomicBool,
     version: &str,
     root: &Path,
+    proxy: Option<&str>,
 ) -> Result<(), String> {
     // 1. 本地已安装版本：完整校验后直接本地切换，不发网络请求
     let target_dir = storage::version_dir(root, version);
@@ -641,14 +650,14 @@ async fn do_apply_version(
     let manifest_url = version_manifest_url(version);
     log::info!("[recognition] 请求版本 {version} 清单：{manifest_url}");
     let client = build_client()?;
-    let (manifest, _) = fetch_manifest(&client, &manifest_url, Some(version)).await?;
+    let (manifest, _) = fetch_manifest(&client, &manifest_url, Some(version), proxy).await?;
     if manifest.version != version {
         return Err(format!(
             "版本 {version} 的清单版本号不一致（{}）",
             manifest.version
         ));
     }
-    do_install_manifest(app, manager, cancel, &manifest_url, manifest, root).await
+    do_install_manifest(app, manager, cancel, &manifest_url, manifest, root, proxy).await
 }
 
 /// 按清单安装模型：逐文件复用暂存/本地文件，仅下载缺失或变化的文件，最后提升为 `current/`
@@ -659,6 +668,7 @@ async fn do_install_manifest(
     manifest_base_url: &str,
     manifest: ModelManifest,
     root: &Path,
+    proxy: Option<&str>,
 ) -> Result<(), String> {
     let version = manifest.version.clone();
     if !is_valid_version_name(&version) {
@@ -729,6 +739,7 @@ async fn do_install_manifest(
             } else {
                 let _ = tokio::fs::remove_file(&staging_path).await;
                 let file_url = storage::resolve_file_url(manifest_base_url, &file.url);
+                let file_url = apply_github_proxy(&file_url, proxy);
                 download_with_retry(
                     &client,
                     &file_url,
@@ -1009,10 +1020,11 @@ pub async fn list_versions(
     manager: &RecognitionManager,
     refresh: bool,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<RecognitionVersionList, String> {
     let root = manager.resource_root(app)?;
     fs::create_dir_all(&root).map_err(|e| format!("创建角色识别资源目录失败：{e}"))?;
-    releases::list_versions(&root, refresh, token).await
+    releases::list_versions(&root, refresh, token, proxy).await
 }
 
 /// 删除本地已安装版本（支持删除当前生效版本：移除 `current/` 后变为未安装状态）

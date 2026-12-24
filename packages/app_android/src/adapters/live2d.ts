@@ -1,3 +1,4 @@
+import { getGithubProxySetting } from "@app/core/utils/githubProxy"
 import { getGithubTokenSetting } from "@app/core/utils/githubToken"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
@@ -43,15 +44,27 @@ export const createAndroidLive2DAdapter = (): Live2DResourceAdapter => ({
     const buffer = await invoke<ArrayBuffer>("read_live2d_file", { root, relativePath })
     return new Uint8Array(buffer)
   },
-  resolveGithubRepository: (input) => invoke<GithubRepositoryInfo>("resolve_github_repository", { input, token: getGithubTokenSetting() }),
-  listGithubBranches: (owner, repo) => invoke<string[]>("list_github_branches", { owner, repo, token: getGithubTokenSetting() }),
+  resolveGithubRepository: (input) =>
+    invoke<GithubRepositoryInfo>("resolve_github_repository", { input, token: getGithubTokenSetting(), proxy: getGithubProxySetting() }),
+  listGithubBranches: (owner, repo) =>
+    invoke<string[]>("list_github_branches", { owner, repo, token: getGithubTokenSetting(), proxy: getGithubProxySetting() }),
   listGithubDirectories: (owner, repo, reference, path) =>
-    invoke<GithubDirectoryListing>("list_github_directories", { owner, repo, reference, path, token: getGithubTokenSetting() }),
-  listRemoteModels: (source) => invoke<string[]>("list_remote_live2d_models", { source, token: getGithubTokenSetting() }),
-  inspectRemoteModels: (source) => invoke<RemoteLive2DModelInfo[]>("inspect_remote_live2d_models", { source, token: getGithubTokenSetting() }),
+    invoke<GithubDirectoryListing>("list_github_directories", {
+      owner,
+      repo,
+      reference,
+      path,
+      token: getGithubTokenSetting(),
+      proxy: getGithubProxySetting(),
+    }),
+  listRemoteModels: (source) =>
+    invoke<string[]>("list_remote_live2d_models", { source, token: getGithubTokenSetting(), proxy: getGithubProxySetting() }),
+  inspectRemoteModels: (source) =>
+    invoke<RemoteLive2DModelInfo[]>("inspect_remote_live2d_models", { source, token: getGithubTokenSetting(), proxy: getGithubProxySetting() }),
   deleteModel: (root, modelPath) => invoke<void>("delete_live2d_model", { root, modelPath }),
   openResourceFolder: () => Promise.reject(new Error("Android 端暂不支持打开本地 Live2D 资源文件夹")),
-  startDownloadJob: (request) => invoke<Live2DDownloadJob>("start_live2d_download_job", { request, token: getGithubTokenSetting() }),
+  startDownloadJob: (request) =>
+    invoke<Live2DDownloadJob>("start_live2d_download_job", { request, token: getGithubTokenSetting(), proxy: getGithubProxySetting() }),
   listDownloadJobs: (root) => invoke<Live2DDownloadJob[]>("list_live2d_download_jobs", { root }),
   getDownloadJob: (root, jobId) => invoke<Live2DDownloadJob>("get_live2d_download_job", { root, jobId }),
   resumeDownloadJob: (root, jobId) => invoke<Live2DDownloadJob>("resume_live2d_download_job", { root, jobId }),

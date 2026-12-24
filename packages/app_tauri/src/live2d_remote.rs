@@ -7,6 +7,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
+use crate::github_proxy::{apply_url, normalize_proxy};
+
 const GITHUB_API_BASE: &str = "https://api.github.com";
 pub(crate) const GITHUB_RAW_HOST: &str = "raw.githubusercontent.com";
 const USER_AGENT_VALUE: &str = "re1999-archive-live2d-downloader";
@@ -258,7 +260,9 @@ async fn github_get_json<T: DeserializeOwned>(
     client: &Client,
     url: Url,
     token: Option<&str>,
+    proxy: Option<&str>,
 ) -> Result<T, String> {
+    let url = apply_url(url, proxy);
     let mut attempt = 0usize;
     loop {
         attempt += 1;
@@ -336,8 +340,15 @@ async fn fetch_contents(
     reference: &str,
     path: &str,
     token: Option<&str>,
+    proxy: Option<&str>,
 ) -> Result<Vec<GithubContentEntry>, String> {
-    github_get_json(client, contents_url(owner, repo, reference, path)?, token).await
+    github_get_json(
+        client,
+        contents_url(owner, repo, reference, path)?,
+        token,
+        proxy,
+    )
+    .await
 }
 
 async fn fetch_tree(
@@ -347,12 +358,13 @@ async fn fetch_tree(
     tree_sha: &str,
     recursive: bool,
     token: Option<&str>,
+    proxy: Option<&str>,
 ) -> Result<GithubTreeResponse, String> {
     let mut url = repo_api_url(owner, repo, &["git", "trees", tree_sha])?;
     if recursive {
         url.query_pairs_mut().append_pair("recursive", "1");
     }
-    github_get_json(client, url, token).await
+    github_get_json(client, url, token, proxy).await
 }
 
 fn classify_remote_model_files(model_name: &str, files: &[String]) -> RemoteLive2DModelKind {
@@ -583,6 +595,7 @@ pub(crate) async fn resolve_commit_sha(
     client: &Client,
     source: &Live2DSource,
     token: Option<&str>,
+    proxy: Option<&str>,
 ) -> Result<String, String> {
     let mut url = repo_api_url(&source.owner, &source.repo, &["commits"])?;
     {
@@ -590,7 +603,7 @@ pub(crate) async fn resolve_commit_sha(
         query.append_pair("sha", &source.branch);
         query.append_pair("per_page", "1");
     }
-    let commits: Vec<GithubCommitEntry> = github_get_json(client, url, token).await?;
+    let commits: Vec<GithubCommitEntry> = github_get_json(client, url, token, proxy).await?;
     let commit_sha = commits
         .into_iter()
         .find_map(|commit| commit.sha)
@@ -604,6 +617,7 @@ pub(crate) async fn collect_remote_files(
     model_name: &str,
     commit_sha: &str,
     token: Option<&str>,
+    proxy: Option<&str>,
 ) -> Result<Vec<RemoteFile>, String> {
     let commit_sha = validate_commit_sha(commit_sha)?;
     let role_path = format!("{}/{}", source.roles_path, model_name);
@@ -623,6 +637,7 @@ pub(crate) async fn collect_remote_files(
             &commit_sha,
             &directory,
             token,
+            proxy,
         )
         .await?;
         for entry in entries {
@@ -677,14 +692,17 @@ pub(crate) async fn collect_remote_files(
 pub async fn resolve_github_repository(
     input: String,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<GithubRepositoryInfo, String> {
     let (owner, repo) = parse_github_repository_input(&input)?;
     let client = build_client(Duration::from_secs(30))?;
     let token = github_token(token);
+    let proxy = normalize_proxy(proxy);
     let url = repo_api_url(&owner, &repo, &[])?;
-    let payload: GithubRepositoryPayload = github_get_json(&client, url, token.as_deref())
-        .await
-        .map_err(|error| format!("解析 GitHub 仓库失败：{error}"))?;
+    let payload: GithubRepositoryPayload =
+        github_get_json(&client, url, token.as_deref(), proxy.as_deref())
+            .await
+            .map_err(|error| format!("解析 GitHub 仓库失败：{error}"))?;
     let canonical_owner = payload
         .full_name
         .as_deref()
@@ -721,11 +739,13 @@ pub async fn list_github_branches(
     owner: String,
     repo: String,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<Vec<String>, String> {
     let owner = validate_owner(&owner)?;
     let repo = validate_repo_segment(&repo)?;
     let client = build_client(Duration::from_secs(30))?;
     let token = github_token(token);
+    let proxy = normalize_proxy(proxy);
     let mut branches = Vec::new();
     for page in 1..=10u32 {
         let mut url = repo_api_url(&owner, &repo, &["branches"])?;
@@ -734,9 +754,10 @@ pub async fn list_github_branches(
             query.append_pair("per_page", "100");
             query.append_pair("page", &page.to_string());
         }
-        let entries: Vec<GithubBranchEntry> = github_get_json(&client, url, token.as_deref())
-            .await
-            .map_err(|error| format!("获取 GitHub 分支列表失败：{error}"))?;
+        let entries: Vec<GithubBranchEntry> =
+            github_get_json(&client, url, token.as_deref(), proxy.as_deref())
+                .await
+                .map_err(|error| format!("获取 GitHub 分支列表失败：{error}"))?;
         let count = entries.len();
         for entry in entries {
             let Some(name) = entry.name else {
@@ -764,6 +785,7 @@ pub async fn list_github_directories(
     reference: String,
     path: String,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<GithubDirectoryListing, String> {
     let owner = validate_owner(&owner)?;
     let repo = validate_repo_segment(&repo)?;
@@ -771,6 +793,7 @@ pub async fn list_github_directories(
     let normalized_path = normalize_relative_dir_path(&path, true)?;
     let client = build_client(Duration::from_secs(30))?;
     let token = github_token(token);
+    let proxy = normalize_proxy(proxy);
     let entries = fetch_contents(
         &client,
         &owner,
@@ -778,6 +801,7 @@ pub async fn list_github_directories(
         &reference,
         &normalized_path,
         token.as_deref(),
+        proxy.as_deref(),
     )
     .await?;
     let prefix = if normalized_path.is_empty() {
@@ -828,12 +852,15 @@ pub async fn list_github_directories(
 pub async fn inspect_remote_live2d_models(
     source: Live2DSource,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<Vec<RemoteLive2DModelInfo>, String> {
     let source = normalize_source(&source)?;
     let client = build_client(Duration::from_secs(30))?;
     let token = github_token(token);
     let token = token.as_deref();
-    let commit_sha = resolve_commit_sha(&client, &source, token)
+    let proxy = normalize_proxy(proxy);
+    let proxy = proxy.as_deref();
+    let commit_sha = resolve_commit_sha(&client, &source, token, proxy)
         .await
         .map_err(|error| format!("读取远程角色目录信息失败：{error}"))?;
     let segments = validate_relative_path(&source.roles_path)?;
@@ -846,6 +873,7 @@ pub async fn inspect_remote_live2d_models(
             &roles_tree_sha,
             false,
             token,
+            proxy,
         )
         .await
         .map_err(|error| format!("读取远程角色目录信息失败：{error}"))?;
@@ -868,6 +896,7 @@ pub async fn inspect_remote_live2d_models(
         &roles_tree_sha,
         true,
         token,
+        proxy,
     )
     .await
     .map_err(|error| format!("读取远程角色目录列表失败：{error}"))?;
@@ -884,6 +913,7 @@ pub async fn inspect_remote_live2d_models(
             &commit_sha,
             &source.roles_path,
             token,
+            proxy,
         )
         .await
         .map_err(|error| format!("读取远程角色目录列表失败：{error}"))?;
@@ -913,6 +943,7 @@ pub async fn inspect_remote_live2d_models(
                 &commit_sha,
                 &path,
                 token,
+                proxy,
             )
             .await
             {
@@ -942,10 +973,12 @@ pub async fn inspect_remote_live2d_models(
 pub async fn list_remote_live2d_models(
     source: Live2DSource,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<Vec<String>, String> {
     let source = normalize_source(&source)?;
     let client = build_client(Duration::from_secs(30))?;
     let token = github_token(token);
+    let proxy = normalize_proxy(proxy);
     let entries = fetch_contents(
         &client,
         &source.owner,
@@ -953,6 +986,7 @@ pub async fn list_remote_live2d_models(
         &source.branch,
         &source.roles_path,
         token.as_deref(),
+        proxy.as_deref(),
     )
     .await
     .map_err(|error| format!("获取远程角色列表失败：{error}"))?;

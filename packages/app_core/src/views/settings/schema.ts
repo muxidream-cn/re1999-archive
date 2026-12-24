@@ -43,6 +43,9 @@ export type SettingValueOf<T> = T extends { valueType: "boolean" }
       ? string | null
       : string
 
+/** GitHub 代理默认地址（与服务端 RECOGNITION_UPDATE_GITHUB_PROXY 默认值保持一致） */
+export const DEFAULT_GITHUB_PROXY_URL = "https://gh-proxy.com/"
+
 const THEME_OPTIONS = [
   { label: "日间模式", value: ThemeMode.light },
   { label: "夜间模式", value: ThemeMode.dark },
@@ -118,6 +121,24 @@ export const SETTINGS = {
       "可选的 GitHub 个人访问令牌，供 Live2D 远程资源与角色识别的 GitHub API 请求使用（匿名每小时 60 次，带 Token 每小时 5000 次）；保存在当前设备本地，留空时回退到 GITHUB_TOKEN 环境变量",
     valueType: "string",
     default: "",
+    storage: "local",
+    apply: "live",
+    normalize: (value: string) => String(value ?? "").trim(),
+  },
+  "general.githubProxyEnabled": {
+    label: "GitHub 代理",
+    description:
+      "开启后，Live2D 远程资源与角色识别等 GitHub 请求（API、raw、Release 资源）将通过下方代理前缀访问，适用于 GitHub 直连不稳定的网络环境",
+    valueType: "boolean",
+    default: false,
+    storage: "local",
+    apply: "live",
+  },
+  "general.githubProxy": {
+    label: "GitHub 代理地址",
+    description: "GitHub 代理前缀，默认与服务端保持一致；代理地址需以 http:// 或 https:// 开头，请求会改写为「代理前缀 + 原始 GitHub 地址」",
+    valueType: "string",
+    default: DEFAULT_GITHUB_PROXY_URL,
     storage: "local",
     apply: "live",
     normalize: (value: string) => String(value ?? "").trim(),

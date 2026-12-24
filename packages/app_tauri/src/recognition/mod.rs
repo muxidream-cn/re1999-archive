@@ -85,8 +85,9 @@ pub async fn get_recognition_model_status(app: AppHandle) -> RecognitionModelSta
 pub async fn install_recognition_models(
     app: AppHandle,
     manager: State<'_, RecognitionManager>,
+    proxy: Option<String>,
 ) -> Result<RecognitionModelStatus, String> {
-    model_store::install_from_remote(app, manager.inner()).await
+    model_store::install_from_remote(app, manager.inner(), proxy).await
 }
 
 /// 列出可用的模型版本（GitHub Releases + 本地安装状态，带缓存）
@@ -96,8 +97,9 @@ pub async fn list_recognition_versions(
     manager: State<'_, RecognitionManager>,
     refresh: Option<bool>,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<RecognitionVersionList, String> {
-    model_store::list_versions(&app, manager.inner(), refresh.unwrap_or(false), token).await
+    model_store::list_versions(&app, manager.inner(), refresh.unwrap_or(false), token, proxy).await
 }
 
 /// 切换或更新到指定模型版本
@@ -106,8 +108,9 @@ pub async fn apply_recognition_version(
     app: AppHandle,
     manager: State<'_, RecognitionManager>,
     version: String,
+    proxy: Option<String>,
 ) -> Result<RecognitionModelStatus, String> {
-    model_store::apply_version(app, manager.inner(), &version).await
+    model_store::apply_version(app, manager.inner(), &version, proxy).await
 }
 
 /// 删除本地非当前版本模型目录

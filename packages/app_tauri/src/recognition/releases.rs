@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::Client;
 
+use crate::github_proxy::{apply as apply_github_proxy, normalize_proxy};
 use crate::recognition::config::{
     RECOGNITION_RELEASES_API_URL, RELEASES_CACHE_TTL_SECS,
 };
@@ -78,10 +79,11 @@ fn resolve_github_token(provided: Option<String>) -> Option<String> {
 }
 
 /// 直接向 GitHub API 请求 Releases 列表（仅一次请求）
-async fn fetch_releases(token: Option<&str>) -> Result<Vec<GithubRelease>, String> {
+async fn fetch_releases(token: Option<&str>, proxy: Option<&str>) -> Result<Vec<GithubRelease>, String> {
     let client = build_client()?;
+    let request_url = apply_github_proxy(RECOGNITION_RELEASES_API_URL, proxy);
     let mut request = client
-        .get(RECOGNITION_RELEASES_API_URL)
+        .get(&request_url)
         .header("Accept", "application/vnd.github+json");
     if let Some(token) = token {
         request = request.bearer_auth(token);
@@ -211,6 +213,7 @@ pub async fn list_versions(
     root: &Path,
     refresh: bool,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<RecognitionVersionList, String> {
     let cached = read_cache(root);
     let now = unix_now();
@@ -224,7 +227,8 @@ pub async fn list_versions(
     }
 
     let token = resolve_github_token(token);
-    match fetch_releases(token.as_deref()).await {
+    let proxy = normalize_proxy(proxy);
+    match fetch_releases(token.as_deref(), proxy.as_deref()).await {
         Ok(releases) => {
             let cache = ReleasesCache {
                 fetched_at: now,

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tokio::time::sleep;
 
+use crate::github_proxy::{apply as apply_github_proxy, normalize_proxy};
 use crate::live2d_remote::{
     build_client, collect_remote_files, github_token, normalize_source, raw_file_url,
     resolve_commit_sha, validate_commit_sha, validate_job_id, validate_model_name,
@@ -75,6 +76,9 @@ struct StoredJob {
     model_path: String,
     target_path: String,
     commit_sha: String,
+    /// 创建任务时启用的 GitHub 代理前缀，续传时沿用；旧任务无此字段时视为直连
+    #[serde(default)]
+    proxy: Option<String>,
     overwrite: bool,
     status: Live2DDownloadStatus,
     current_file: Option<String>,
@@ -1047,7 +1051,7 @@ async fn download_one_file(
             &job.model_name,
             &relative_path,
         ) {
-            Ok(url) => url,
+            Ok(url) => apply_github_proxy(url.as_str(), job.proxy.as_deref()),
             Err(error) => return Err(JobRunError::Failed(error)),
         };
         let mut request = client
@@ -1616,6 +1620,7 @@ pub async fn start_live2d_download_job(
     app: AppHandle,
     request: StartLive2DDownloadRequest,
     token: Option<String>,
+    proxy: Option<String>,
 ) -> Result<Live2DDownloadJob, String> {
     let manager = manager.inner().clone();
     let (canonical_root, root_text) = canonicalize_root(&request.root)?;
@@ -1648,9 +1653,18 @@ pub async fn start_live2d_download_job(
 
     let client = build_client(Duration::from_secs(30))?;
     let token = github_token(token);
-    let commit_sha = resolve_commit_sha(&client, &source, token.as_deref()).await?;
-    let remote_files =
-        collect_remote_files(&client, &source, &model_name, &commit_sha, token.as_deref()).await?;
+    let proxy = normalize_proxy(proxy);
+    let commit_sha = resolve_commit_sha(&client, &source, token.as_deref(), proxy.as_deref())
+        .await?;
+    let remote_files = collect_remote_files(
+        &client,
+        &source,
+        &model_name,
+        &commit_sha,
+        token.as_deref(),
+        proxy.as_deref(),
+    )
+    .await?;
     for file in &remote_files {
         validate_target_before_download(
             &canonical_root,
@@ -1690,6 +1704,7 @@ pub async fn start_live2d_download_job(
         model_path,
         target_path,
         commit_sha,
+        proxy,
         overwrite: request.overwrite,
         status: Live2DDownloadStatus::Running,
         current_file: None,

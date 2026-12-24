@@ -3,6 +3,7 @@ mod android_apk;
 #[cfg(target_os = "windows")]
 mod app_tray;
 mod downloads;
+mod github_proxy;
 mod live2d;
 mod live2d_download;
 #[cfg(target_os = "windows")]
